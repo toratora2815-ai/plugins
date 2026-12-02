@@ -36,7 +36,7 @@
 - CMakeLists は既存プラグイン（`MyPlugins/WoolFuzz` など）と同じ形にする
   - `CMAKE_OSX_DEPLOYMENT_TARGET` 11.0、`COPY_AFTER_BUILD` オプション、`juce_generate_juce_header` を使う
   - `COMPANY_NAME "MyPlugins"`、`PLUGIN_MANUFACTURER_CODE Mypl`
-  - `PLUGIN_CODE` は4文字でプラグインごとに別にする。使用済み: `Wlfz`, `Nbrv`（廃止）, `Pchd`, `Blsc`, `Rfrc`（廃止）, `Hzsp`, `Vltm`（廃止）, `Fdpl`, `Gnst`, `Hshf`, `Lmrm`, `Htsc`（廃止）, `Flps`（廃止）, `Smsc`, `Mldv`, `Mdhs`, `Frgs`, `Frgm`（廃止）, `Eldv`, `Ecdr`, `Frbx`, `Aiog`, `Vxch`, `Dcst`, `Drtr`, `Mytr`, `Myfl`, `Mycr`, `Nzot`, `Twtk`, `Rtrt`, `Hbkt`, `Aifx`
+  - `PLUGIN_CODE` は4文字でプラグインごとに別にする。使用済み: `Wlfz`, `Nbrv`（廃止）, `Pchd`, `Blsc`, `Rfrc`（廃止）, `Hzsp`, `Vltm`（廃止）, `Fdpl`, `Gnst`, `Hshf`, `Lmrm`, `Htsc`（廃止）, `Flps`（廃止）, `Smsc`, `Mldv`, `Mdhs`, `Frgs`, `Frgm`（廃止）, `Eldv`, `Ecdr`, `Frbx`, `Aiog`, `Vxch`, `Dcst`, `Drtr`, `Mytr`, `Myfl`, `Mycr`, `Nzot`, `Twtk`, `Rtrt`, `Hbkt`, `Aifx`（廃止）
   - ビルドは `<名前>_AU` ターゲットだけ（arm64;x86_64 ユニバーサル、`codesign --sign -` のアドホック署名）
 - 歪み系は4倍オーバーサンプリング、パラメーターは APVTS ＋ SmoothedValue でスムージング
 - 実在製品の名前・ロゴ・見た目は使わず、音のキャラクターを参考にしたオリジナルとして作る
@@ -174,30 +174,6 @@
   0.2.0 でマルチアウト（7 出口 1 Main / 2 Kick / 3 Snare / 4 Room / 5 Toms / 6 Hi-Hat / 7 Cymbals、並びは固定。部品の出口にはその部品の全マイク＋EDM の層、
   ROOM は全部の部品のルームをまとめて、スイッチは曲の配線なのでプリセットで変えない。本人「マルチアウト作って」）。Plugin Link は LINK 欄だけ（Kind 27 は未登録）。試作・テストは tools/render.cpp・tools/test_inspect.cpp（DSP 検査係）
 
-- AIO Effecter（AIOEffecter）0.15.0 … 部品を 8 段に並べるラック型エフェクト（aufx Aifx。2026-11-18 本人「Guitar Rig 7 Pro をいろいろ実験して、響きとか抑制とか、そのまんま同じものを。名前は aio effecter」）。
-  部品は Guitar Rig 7 Pro を測って合わせ込み（見た目・名前はオリジナル、つまみは同じ数・同じ 0..1 の尺度、最大 16 本）。0.1.0 は NOISE GATE（波形の差 −64 dB 以下）・NOISE REDUCTION・TUBE COMP・LIMITER・ROOM VERB・SPRING・DUAL DELAY。
-  0.2.0 で抑える系の残り（TUBE PUSH / XL・FET / OPTO / VCA / BUS COMP・CHANNEL DYN・QUICK / PEDAL COMP・TRANSIENT・VOLUME PEDAL・MAXIMIZER（先読み 353 ＋ 4 倍 4 ＋ 天井を守る 72 = 429 サンプル（48 kHz で 8.9 ms）を申告））。コンプ類は共通エンジン（fx/DynEngine.h）＋自動生成の表（fx/DynTables.h、build/aiofx/fit）。
-  0.3.0 で響き系 9 個（SPACE VERB = Raum・CLASSIC VERB = Vintage Verb・SHAPE ROOM = Reflektor（REVERSE あり）・PICK ROOM = Little Reflektor・CLUB VERB = Traktor Reverb・
-  DIGI HALL = RC 24・DIGI HALL XL = RC 48・FROST VERB = Ice Verb・EIGHT VERB = Octaverb）。響きの共通エンジン（fx/VerbEngine.h、FDN）＋自動生成の表（fx/VerbTables.h、build/aiofx/vfit）。IR は使っていない。
-  0.4.0 でディレイ 6 個（WARP DELAY = Psyche Delay・BBD ECHO = Delay Man・WIDE DELAY = Quad Delay・CLUB DELAY = Traktor Delay・STYLE DELAY = Replika GR・TAPE HEADS = Tape Echo（スプリング入り））。fx/DelayParts.h・DelayKit.h
-  0.5.0 で EQ 5 個（SHELF = EQ Shelving・CONSOLE = Solid EQ・PARAM = EQ Parametric・GRAPHIC = EQ Graphic・SCOOP = Custom EQ、fx/EqParts.h）と揺れもの 3 個（TREMOLO・RING MOD・FLANGER、fx/ModParts.h）。
-  揺れものはインパルス列 modiS（50 ms ごと）で 1 発ずつ遅れを読む（build/aiofx/capone3m.sh、カテゴリ modi）。
-  0.6.0 でコーラス系 4 個（ELECTRIC FLANGE = Electric Lady・MULTI CHORUS = Choral・VIBE ENSEMBLE = Ensemble・SCANNER VIBE = Vintage Vibrato（大まか）、fx/ChorusParts.h）。
-  0.7.0 で CLASSIC PHASER = Phaser Nine・SWEEP PHASER = Stoned Phaser（大まか、fx/PhaserParts.h）・TAPE WOW = Tape Wobble（fx/TapeParts.h）・ROTARY = Rotator（大まか、fx/RotaryParts.h）。
-  0.8.0 で MORPH FILTER = Pro-Filter・HOWL WAH = Cry Wah・VINTAGE WAH = Real Wah・CUSTOM WAH = Wahwah・VOWEL WAH = Talk Wah（fx/FilterParts.h）。
-  0.9.0 で TOUCH FILTER = Auto Filter・PEAK FILTER = Peak Filter（fx/FilterParts2.h、動きを測る信号 dynS で合わせ込み）。
-  0.10.0 で RESO BANK = Filterbank（8 本の山を 2 つずつ。本物 75 通りと差の中央 0.33 dB）・DUAL FILTER = Doppel-Filter（自己発振まで。差の中央 1.0 dB）・SPEAK FILTER = Formant Filter（差の中央 0.47 dB）（fx/FilterParts3.h）。
-  0.11.0 で RING SWEEP = Ring Modulator（fx/ModParts2.h、揺れつきのリングモジュレーター）。
-  0.12.0 から足元のペダル（fx/PedalParts.h）: LEVEL BOOST = Gain Booster・TREBLE LIFT = Treble Booster（高音の LP は 3 点で大きさを合わせた 2 次の式）。
-  0.13.0 で MID DRIVE = Skreamer（TS 系。小さな音の形と頭打ちを分けて当てはめ、ギターの DI で帯域の差 0.4 dB）。
-  0.14.0 で BRICK FUZZ = Fuzz（矩形波まで潰れる。音色は歪む前の HP・LP だけ、後ろは 5.7 Hz の直流止め）。GR の部品の初期値は build/aiofx/grall/<名前>.xml。
-  0.15.0 で STEEL DIST = Distortion（歪む前に 3 バンドの EQ、後ろに TONE）。
-  次は歪みペダルの残り（Skreamer Deluxe・Big Fuzz・Red Fuzz・Seattle Fuzz・Cat など）・アンプ・キャビ、Phasis・Flair、ピッチ・リズム・グレイン
-  2026-11-19 本人の方針: まず全部の部品を大まかに作る → 使い終わった測定結果を消す → 細かい測定で詰める。**Guitar Rig はでたらめに部品を間違った値で組み立てることがあるので、測るときは 2 回測って一致したものだけ使う**
-  （build/aiofx/capone3.sh。毎回少し違う音を出す部品は 3 回測って帯域ごとの大きさが近いものを残す。初期値で効かない作りのつまみは cap/list6〜.tsv で追加で測る）
-  音の処理は fx/ の JUCE なしの部品（Module.h・Registry.h・Rack.h）。**本人の希望で将来 AIO Guitar のエフェクター欄へ移す**ので、そのまま include できる形にしてある。
-  部品の番号は保存に使うので Registry の後ろへ足すだけ。Guitar Rig 7 Pro の音を作る全 130 部品（ほかに Split・LFO などつなぎ用 17 個）の記録は build/aiofx/cap（コミットしない）。Plugin Link は Gain Stage の LEVEL MATCH だけ（Kind 28 は未登録）
-
 ### 単体 Mac アプリ（.app）
 - Reference Monitor（ReferenceMonitor）1.6.0 … 他人の曲との聴き比べ（macOS 14.2〜、プロセスタップで Logic とミュージックの音を受ける）。TONE / WIDTH / PUNCH / LOW 表示、SNAP、AVG、LISTEN AS。分散通知で Num Deck から操作
 - Mix Time Machine（MixTimeMachine）1.0.0 … バウンス履歴と聴き比べ。~/Music/Logic（と Bounces フォルダ）を見張って新しいバウンスを自動で取り込み、
@@ -223,6 +199,7 @@
 - Velvet Tamer（Vltm）… 2026-11-06。ややこしいので Hush Field に一本化
 - Hum Keys … 2026-11-06。その場で MIDI にする遅れ（低い声で 30〜90 ms）が仕組み上縮められず「疲れる」。クオンタイズ・手直しは Idea Catcher に移した
 - Hit Sculptor（Htsc）・Flipside（Flps）… 2026-11-06。本人の意図は「サンプル編集」だったので Sample Sculptor にまとめた
+- AIO Effecter（Aifx）… 2026-12-02。Guitar Rig 7 Pro の部品を測って真似たラック型（0.15.0 まで）。本人が Guitar Rig 7 Pro を買ったので「真似て作ったものは全部消して」。測定の記録 build/aiofx（53 GB）もゴミ箱へ。AIO Guitar のペダル（回路から作った自作）は残す
 - Third Time … 2026-11-06。「うっとうしい」
 - Forge Mixer（Frgm）… 2026-11-06。本人「消そっか」
 - Nebula Reverb（Nbrv）… 2026-11-06。Lumen Rooms と被るので
