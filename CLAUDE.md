@@ -36,7 +36,7 @@
 - CMakeLists は既存プラグイン（`MyPlugins/WoolFuzz` など）と同じ形にする
   - `CMAKE_OSX_DEPLOYMENT_TARGET` 11.0、`COPY_AFTER_BUILD` オプション、`juce_generate_juce_header` を使う
   - `COMPANY_NAME "MyPlugins"`、`PLUGIN_MANUFACTURER_CODE Mypl`
-  - `PLUGIN_CODE` は4文字でプラグインごとに別にする。使用済み: `Wlfz`, `Nbrv`（廃止）, `Pchd`, `Blsc`, `Rfrc`（廃止）, `Hzsp`, `Vltm`（廃止）, `Fdpl`, `Gnst`, `Hshf`, `Lmrm`, `Htsc`（廃止）, `Flps`（廃止）, `Smsc`, `Mldv`, `Mdhs`, `Frgs`, `Frgm`（廃止）, `Eldv`, `Ecdr`, `Frbx`, `Aiog`, `Vxch`, `Dcst`, `Drtr`, `Mytr`, `Myfl`, `Mycr`, `Nzot`, `Twtk`, `Rtrt`, `Hbkt`, `Aifx`（廃止）
+  - `PLUGIN_CODE` は4文字でプラグインごとに別にする。使用済み: `Wlfz`, `Nbrv`（廃止）, `Pchd`, `Blsc`, `Rfrc`（廃止）, `Hzsp`, `Vltm`（廃止）, `Fdpl`, `Gnst`, `Hshf`, `Lmrm`, `Htsc`（廃止）, `Flps`（廃止）, `Smsc`, `Mldv`, `Mdhs`, `Frgs`, `Frgm`（廃止）, `Eldv`, `Ecdr`, `Frbx`, `Aiog`, `Vxch`, `Dcst`, `Drtr`, `Mytr`, `Myfl`, `Mycr`, `Nzot`, `Twtk`, `Rtrt`, `Hbkt`, `Aifx`（廃止）, `Sqlt`
   - ビルドは `<名前>_AU` ターゲットだけ（arm64;x86_64 ユニバーサル、`codesign --sign -` のアドホック署名）
 - 歪み系は4倍オーバーサンプリング、パラメーターは APVTS ＋ SmoothedValue でスムージング
 - 実在製品の名前・ロゴ・見た目は使わず、音のキャラクターを参考にしたオリジナルとして作る
@@ -92,6 +92,7 @@
   AIO Guitar の中で歪み・AMP の前に踏むワウ = AIO の WAH（それ以外のフィルターの動きは My Filter）。AIO の AMP の前のフェイザー・ヴァイブ = AIO の WINDMILL
 - 古っぽくする（Lo-Fi）: ノイズ・揺れ・歪み・ビット落とし・響き・劣化・エコーをまとめて = Retro Retro（歪みだけは Deca Satu、揺らすだけは My Tremolo）。Lo-Fi の新機能は Retro Retro に足す
 - エコー: 普通のエコー（テープ・BBD など）= Echo Drift / 逆再生・音程が変わるエコー・シマー = My Crystal
+- ランダムに組み立てる: いくつもの素材を切って重ねて偶然のフレーズを引く = Scrap Quilt（AU 音源。ゲート・刻みは作らず My Tremolo、スタッター・逆再生は中の CHAOS だけ）
 - 声: Vox Chop = 声を別の声に変える・声を切って鍵盤で弾く（ボーカルチョップ） / Sample Sculptor = 1 つの音を整える。声の加工の新機能は Vox Chop に足す
 - ドラム: Drummer の生ドラムに 808・クラップを重ねて鳴らす = Hybrid Kit（生だけなら Logic の Drum Kit Designer のまま）/ 1 発のサンプルを作る・整える = Sample Sculptor / 手元のサンプルを口マネで探す = Sound Sketch / 太く = Fire Box、突っ込んでもアタックを残す = Drum Transient。
   Hybrid Kit に入れるのはキットの中のこと（部品の VOLUME / TUNE / LENGTH・EDM の層・マイクの混ぜ具合）まで。コンプ・歪み・リバーブは作らない。ドラム音源の新機能は Hybrid Kit に足す（別のドラム音源は作らない。2026-11-12 整理係）
@@ -173,6 +174,11 @@
   部品 5 組の VOLUME / TUNE / LENGTH、ミキサー CLOSE / OH / ROOM / BLEED、キックの 808 サブ（低音を LR4 で入れ替え、遅れ・極性・大きさは自動）・スネアの EDM の層（Clap など、ゴーストとサイドスティックには付けない）、内蔵プリセット 7 個。
   0.2.0 でマルチアウト（7 出口 1 Main / 2 Kick / 3 Snare / 4 Room / 5 Toms / 6 Hi-Hat / 7 Cymbals、並びは固定。部品の出口にはその部品の全マイク＋EDM の層、
   ROOM は全部の部品のルームをまとめて、スイッチは曲の配線なのでプリセットで変えない。本人「マルチアウト作って」）。Plugin Link は LINK 欄だけ（Kind 27 は未登録）。試作・テストは tools/render.cpp・tools/test_inspect.cpp（DSP 検査係）
+
+- Scrap Quilt（ScrapQuilt）1.0.0 … 素材入れ（Splice などからドラッグ&ドロップ、× で出す、最大 48 個・頭 20 秒）の音を ROLL でランダムに 1〜8 層へ割り当て、
+  Logic のテンポに合わせて切って並べる AU 音源（aumu Sqlt。2026-12-03 本人「意図しない音を作りたい」、参考 phrz・Masscut → ミックスエンジニア係「形を変えれば価値あり」→ 絞った形で）。
+  DENSITY / CHOP / PITCH / CHAOS（逆再生・繰り返し）、LAYERS、LENGTH 1/2/4 小節、GRID、層ごとの HOLD・↻・M・音量、履歴、KEEP 4、DRAG WAV、MIDI C1 = ROLL。
+  キー検出・ゲート・ディレイ・マルチアウトは入れていない（ゲートは My Tremolo に RANDOM PATTERN を足す案、未着手）。Plugin Link は LINK 欄だけ（Kind 28 は未登録）。テストは tools/render.cpp
 
 ### 単体 Mac アプリ（.app）
 - Reference Monitor（ReferenceMonitor）1.6.0 … 他人の曲との聴き比べ（macOS 14.2〜、プロセスタップで Logic とミュージックの音を受ける）。TONE / WIDTH / PUNCH / LOW 表示、SNAP、AVG、LISTEN AS。分散通知で Num Deck から操作

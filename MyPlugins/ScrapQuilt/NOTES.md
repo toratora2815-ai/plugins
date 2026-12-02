@@ -1,0 +1,51 @@
+# Scrap Quilt — 作業メモ（Claude 用）
+
+本人向けの説明は README.md。ここは中身の仕組み・ID・版ごとの変更の記録です。
+
+Scrap Quilt（ScrapQuilt）… 素材入れに放り込んだ音をランダムに切って重ね、テンポに合ったフレーズにする AU 音源（aumu **Sqlt**）。
+2026-12-03 本人「Splice で拾った音をランダムに入れて、意図しない音を作りたい」。参考は phrz（nokbeats）と Masscut（noiz audio）。
+ミックスエンジニア係「形を変えれば価値あり」: phrz の全部入りにしない、ゲートは作らず My Tremolo に（RANDOM PATTERN は未着手）、fx はリバース・繰り返しだけ、キー検出は後回し、低音は同時に 1 層、層ごとに音量をそろえる。
+本人の決定: 層の数は 1〜8 で選べる（1 つの素材を組み替えるのも可）、Logic のテンポで鳴る、素材はフォルダから勝手に引かずに「プラグインの中の素材入れ」へドラッグ&ドロップし、× ですぐ出せる。
+名前は係の案。phrz の円形表示・style 名・new phrase / keep の言い方、Masscut の MASS / RECAST は使っていない。
+
+## 仕組み
+- Source/QuiltEngine.h（JUCE なし、tools/render.cpp で数値テスト）
+  - Sample: 元の音（ステレオまで）と、高く読む用の写し 4 段（前の段を窓付き sinc 49 タップ・0.22·fs で切って 1/2 に間引く）。
+    読む速さ / 2^k が 1.3 以下になる段 k を読む（折り返しは 20 kHz より上だけ。+5〜+7 半音では 14〜16 kHz から上が少し落ちる）（+24 半音・96k の素材でも折り返さない。メモリは元の約 1.9 倍）
+  - analyse: 立ち上がり = 5 ms ごと・差分の 10 ms エネルギーが前 30 ms の最小より 8 dB 上（最大 −45 dB 以上、50 ms 空ける、2 ms 前へ）。
+    音量 = 100 Hz の 1 次 HP の 50 ms RMS のうち最大から 25 dB 以内の平均（低音だけの素材は全体の RMS の半分と比べる）を −20 dBFS へ、ピーク 1.2 まで、−24〜+12 dB。
+    low = 150 Hz の 2 段 LP のエネルギーの割合、0.45 より上で bassy
+  - build: 升ごとの値は rnd(seed, 升, 種類) のハッシュ。並び方は層ごとに ばらまき / 一定の間隔 / かたまり。発音 = rnd < DENSITY × min(1, 2/√層数) × 重み（拍の頭 ×1.15）。
+    長さ = (1 + (1−CHOP)^1.5 × 7) × (0.5〜1.5) 升。素材の位置は 立ち上がりから（CHAOS×0.6 の確率ででたらめな所）。音程は PITCH の確率で ±12, 7, −5, 5, … の表から（低音の素材は +7 まで）。
+    逆再生 CHAOS×0.35、繰り返し CHAOS×0.45 で 2〜4 回（長さを割る。1 升 = 12 tick なので割り切れる。繰り返しの間はほかの音を置かない）。
+    tick 順に並べてから、層は 1 音ずつ（次の音で切る）、bassy の層どうしは重なる音を落とす
+  - Player: tick（1 升の 1/12）の境目で発音、Hermite 補間、フェード 1.5 ms / 5 ms（素材の端・長さの終わりの手前で始める）、層ごと 2 声＋試聴 1 声。
+    retarget: フレーズが替わったら、素材が替わった層・層数から外れた層の声をフェード（CLEAR・× ですぐ止まる）
+  - 出口 = 合計 × LEVEL / √max(1, 層数/2)、softClip（0.9 から上だけ tanh で 1.0 へ）
+- PluginProcessor
+  - 素材入れ: poolPaths（順番）と loaded（パス → Sample）、failed、loadQueue。裏のスレッド（20 ms ごと）が 1 つずつ読む（AudioFormatManager、頭 20 秒）。
+    空の層には読めたとたんに入れる。まとめて入れたとき最初の 1 つが全部の層に入らないよう、自動で入れた層（autoMask）がほかの層と同じ素材なら、次に読めた素材に替える
+  - 層 = パスと種（LayerState）。ROLL は HOLD 以外を外してから順に選ぶ（ほかの層と被らない素材を優先）。履歴 64、KEEP 4（層＋構造のつまみ 7 個の正規化値）
+  - フレーズの受け渡し: 裏のスレッドで build → pending。オーディオは pubLock.tryEnter で、retired が空のときだけ受け取る（古いものは retired へ、裏で捨てる）
+  - 外した素材は sampleGrave に入れ、use_count == 1 かつ playing == 0 で捨てる（Sample::playing は声の開始・終わりで増減）
+  - 試聴: フレーズと同じ受け渡し（previewPending → audioPreview、古いものは retiredPreview → 裏で sampleGrave へ）。試聴の声は 2 つでフェードで入れ替える
+  - フォルダを落としたときに中を探すのは裏のスレッド（addQueue → expandAdds）
+  - バイパス中は Player::stopNow（描かないとフェードが進まないため）
+  - 停止・巻き戻し・飛び（0.02 拍＋ブロックの 0.6 倍より大きいずれ。テンポの変化では切らない）・reset で killAll（5 ms フェード）。止まっている間は PLAY WHILE STOPPED なら自分の時計（0 拍から）
+  - オフライン書き出し（isNonRealtime）では読み込み・作り直しが終わるまで最大 20 秒待つ
+  - DRAG WAV: 2 周鳴らして 2 周目を残す（余韻が頭に回り込んで、ループのつなぎ目が出ない）。~/Music/Scrap Quilt、24 bit ステレオ、ホストのレート
+  - 状態: apvts ＋ QUILT（POOL のパス、LAYERS のパス・種・HOLD、KEEPS）。履歴は保存しない
+- MIDI: C1（36）= ROLL、C#1〜E1 = KEEP 1〜4 を呼ぶ（オーディオで旗を立てるだけ、裏のスレッドが 5 ms ごとに見る。数十 ms 遅れる → README で「1/16 前に置く」）。
+  C1 の種 = midiSeedBase（曲に保存）^ 位置（1/64 拍）× 定数。ROLL は HOLD 以外を先に空けてから選ぶので、同じ位置なら再生でもバウンスでも同じ。
+  KEEP のつまみはメッセージのスレッドで動かす（callAsync、alive の旗、begin/endChangeGesture。paramsPending を waitForWork も待つ。作り直しはつまみがそろってから）
+  - setStateInformation は同じパスの素材を読み直さない
+- パラメーター ID: count, bars, grid, density, chop, pitch, chaos, transpose, level, vol1〜8, mute1〜8, linkGroup
+- Plugin Link: LINK 欄だけ（Kind 28 は未登録）。GAIN MATCH は音源なので付けない
+
+## テスト
+- tools/render.cpp（エンジン）: NaN・ピーク・CPU（約 1,400 倍速）・同じ種なら同じ・DENSITY は足すだけ・低音は 1 層・ブロックの大きさ・切れ目のプチノイズ・声が残らない
+- build/sqtest/proc/main.cpp（コミットしない。実際のプロセッサーに WAV を入れる）: 読めないファイル・まとめて入れたとき別々の素材・ROLL・戻る・HOLD・KEEP・MIDI・保存して開き直すと同じ音・
+  つまみの端・DRAG WAV の長さ・停止・試聴・別スレッドで出し入れしながら鳴らす・CLEAR・位置の飛び
+
+## 版
+- 1.0.0（2026-12-03）最初の版（DSP 検査係の指摘 6 つ ＝ 折り返し・バイパス後のプチ・C1 の種・試聴の受け渡し・繰り返しの並べ替え・読み直しを直し、再検査「渡してよい」の残り 3 つも直した）
