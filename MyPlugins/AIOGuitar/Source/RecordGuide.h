@@ -2,6 +2,9 @@
 // RECORD GUIDE の画面（単体アプリだけ）。ギターを持ったまま進む:
 //   弾く → 鳴り終わる（か手でミュート）→ 自動で判定 → OK なら次へ / だめなら理由を 1 つ出して同じ所でもう一回。
 //   カポの付け替えだけ止まる（付け替えて次の音を弾けば再開）。録った生の音は WAV でも残し、終わったら .aioguitar に自動保存。
+// 「自由に弾く」（2026-12-02 本人「順番に限らず、鳴らした音を聞いて D なら D の位置に」）: 弦だけ選んで（ボタンかキー 1〜6）、
+//   その弦の好きなフレットを好きな順に。音の高さからフレットを当てる（弦は選んだもの。1 本の弦でしか出ない音はその弦へ）。
+//   同じ場所を 2 回弾くと 1 回目がダウン、2 回目がアップ。弦を替えたとき・12 音ごと・閉じたときにキットへ入れて保存
 #include "PluginProcessor.h"
 #if JucePlugin_Build_Standalone
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -34,8 +37,8 @@ namespace GuideUI
 class GuidePanel : public juce::Component, private juce::Timer
 {
 public:
-    // where the grid should glow (string, fret; string 0 = nothing)
-    std::function<void (int string, int fret, bool recording)> onHighlight;
+    // where the grid should glow (string, fret; string 0 = nothing; wholeRow = FREE: the chosen string)
+    std::function<void (int string, int fret, bool recording, bool wholeRow)> onHighlight;
     std::function<void()> onClose;
 
     explicit GuidePanel (AIOGuitarProcessor& p) : proc (p)
@@ -49,8 +52,26 @@ public:
             b->setClickingTogglesState (false);
             b->setColour (juce::TextButton::buttonOnColourId, accent);
             b->setColour (juce::TextButton::textColourOnId, bg);
-            b->onClick = [this, layer] { start (layer); };
+            b->onClick = [this, layer] { if (freeButton.getToggleState() && layer != Kit::slotBrush) startFree (layer, freeString); else start (layer); };
             addAndMakeVisible (b);
+        }
+        // FREE: pick a string, play any fret in any order
+        freeButton.setButtonText (jp (u8"自由に弾く"));
+        freeButton.setClickingTogglesState (true);
+        freeButton.setColour (juce::TextButton::buttonOnColourId, GuideUI::ok);
+        freeButton.setColour (juce::TextButton::textColourOnId, GuideUI::bg);
+        freeButton.onClick = [this] { if (running && freeMode != freeButton.getToggleState()) { stop(); status = {}; repaint(); } };   // switched mid-session: that session ends (stored)
+        freeButton.setTooltip (jp (u8"ON: 弦だけ選んで、その弦の好きなフレットを好きな順に弾く（カポなしで OK）。OFF: 決まった順番（カポ 0・3・6・9・12・15）"));
+        addAndMakeVisible (freeButton);
+        for (int str = 6; str >= 1; --str)
+        {
+            auto* b = stringButtons.add (new juce::TextButton (juce::String (str) + jp (u8" 弦")));
+            b->setClickingTogglesState (false);
+            b->setColour (juce::TextButton::buttonOnColourId, accent);
+            b->setColour (juce::TextButton::textColourOnId, bg);
+            b->setTooltip (jp (u8"いま弾く弦（キーボードの 1〜6 でも選べます）"));
+            b->onClick = [this, str] { chooseString (str); };
+            addChildComponent (b);
         }
         settingsButton.onClick = [] { GuideUI::showAudioSettings(); };
         inputBox.addItem (jp (u8"入力: 自動"), 1);
@@ -61,8 +82,12 @@ public:
         inputBox.setTooltip (jp (u8"ギターをつないだ入力。自動ならギターが鳴っているほうを使います"));
         addAndMakeVisible (inputBox);
         closeButton.onClick = [this] { stop(); if (onClose) onClose(); };
-        backButton.onClick = [this] { if (index > 0) { --index; capoWait = false; status = {}; statusColour = GuideUI::dim; refresh(); } };
-        skipButton.onClick = [this] { if (tuning) { tuning = false; status = {}; refresh(); } else advance (false); };
+        backButton.onClick = [this]
+        {
+            if (freeMode) { dropLastFree(); return; }
+            if (index > 0) { --index; capoWait = false; status = {}; statusColour = GuideUI::dim; refresh(); }
+        };
+        skipButton.onClick = [this] { if (freeMode && ! tuning) return; if (tuning) { tuning = false; status = {}; refresh(); } else advance (false); };
         pauseButton.onClick = [this] { paused = ! paused; proc.inputTap.active.store (! paused && running); pauseButton.setButtonText (paused ? jp (u8"再開") : jp (u8"一時停止")); refresh(); };
         for (juce::Component* c : std::initializer_list<juce::Component*> { &settingsButton, &closeButton, &backButton, &skipButton, &pauseButton })
             addAndMakeVisible (c);
@@ -103,6 +128,30 @@ public:
         beginSession (slot, Guide::buildSteps (slot), false);
     }
 
+    // FREE: this layer, the chosen string, any fret in any order (no end: 閉じる stores what was played)
+    void startFree (int layer, int string)
+    {
+        freeString = juce::jlimit (1, 6, string);
+        freeCount.clear(); freeOrder.clear(); clearedCells.clear();
+        lastFreeString = 0; lastFreeFret = -1; lastFreeMoved = 0;
+        freeButton.setToggleState (true, juce::dontSendNotification);
+        beginSession (layer, { Guide::Step { layer, 0, freeString, false, true } }, false, true);
+    }
+    void chooseString (int string)   // FREE: the string being played now
+    {
+        string = juce::jlimit (1, 6, string);
+        if (! freeMode || string == freeString) return;
+        commit();   // what was played on the last string goes in now
+        freeString = string;
+        lastAcceptedNote = -1;   // another string: the last one is muted or rings along (not a mistake)
+        status = {}; statusColour = GuideUI::dim;
+        refresh();
+    }
+    bool isFreeMode() const { return freeMode; }
+    int freeStringNow() const { return freeString; }
+    int pendingCount() const { return (int) pending.size(); }
+    void dropLastFreeForTest() { dropLastFree(); }
+
     // just this note again (down and up) - also adds a fret that was not recorded before
     void startSingle (int slot, int string, int fret)
     {
@@ -119,7 +168,7 @@ public:
         running = false;
         proc.inputTap.active.store (false);
         writer.reset();
-        if (onHighlight) onHighlight (0, -1, false);
+        if (onHighlight) onHighlight (0, -1, false, false);
     }
 
     void paint (juce::Graphics& g) override
@@ -142,6 +191,7 @@ public:
             g.drawFittedText (jp (u8"録る層を選ぶと始まります（上のボタン）。\n"
                                   u8"ギターをオーディオインターフェイスの Hi-Z（INST）入力につなぎ、エフェクトは外す。「入力の設定」でインターフェイスを選ぶ。\n"
                                   u8"1 音ずつ弾いて、鳴り終わるまで待つ（手でミュートしても OK）。自動で判定して次へ進みます。カポの付け替えだけ止まります。\n"
+                                  u8"「自由に弾く」を ON にしてから層を選ぶと、弦だけ選んで好きなフレットを好きな順に録れます（カポなしで OK）。\n"
                                   u8"録り直したい 1 音は、下の表の ● を右クリック。"),
                               body, juce::Justification::centredLeft, 8);
             return;
@@ -182,6 +232,7 @@ public:
             return;
         }
 
+        if (freeMode) { paintFree (g, body); return; }
         const auto& st = steps[(size_t) index];
         // what to play, big
         auto big = body.removeFromTop (70);
@@ -269,6 +320,12 @@ public:
         inputBox.setBounds (top.removeFromRight (110));
         top.removeFromRight (16);
         for (int i = Kit::numSlots - 1; i >= 0; --i) { layerButtons[i]->setBounds (top.removeFromRight (i == 1 ? 84 : 66)); top.removeFromRight (4); }
+        top.removeFromRight (6);
+        freeButton.setBounds (top.removeFromRight (100));
+        // FREE: the six strings, under the title
+        auto strip = r.removeFromTop (40).withTrimmedTop (6);
+        const int bw = juce::jmin (90, strip.getWidth() / 6 - 6);
+        for (int i = 0; i < stringButtons.size(); ++i) { stringButtons[i]->setBounds (strip.removeFromLeft (bw)); strip.removeFromLeft (6); }
         auto bottom = r.removeFromBottom (34);
         backButton.setBounds (bottom.removeFromLeft (130));
         bottom.removeFromLeft (8);
@@ -289,9 +346,11 @@ private:
         proc.auditionTake (fixedVersion ? lastBuzz.fixed : lastBuzz.audio, lastBuzz.sampleRate, juce::jmin (g, 8.0f));
     }
 
-    void beginSession (int newSlot, std::vector<Guide::Step> newSteps, bool single)
+    void beginSession (int newSlot, std::vector<Guide::Step> newSteps, bool single, bool free = false)
     {
         stop();
+        freeMode = free;
+        for (auto* b : stringButtons) b->setVisible (free);
         lastBuzz = {};
         abRecorded.setVisible (false);
         abFixed.setVisible (false);
@@ -308,7 +367,7 @@ private:
         proc.inputTap.active.store (true);
         openBackup();
         running = true;
-        tuning = ! singleMode && slot != Kit::slotBrush;   // open strings first: is the guitar in tune?
+        tuning = ! singleMode && slot != Kit::slotBrush;   // open strings first: is the guitar in tune? (FREE too: a fret is read from the pitch)
         tuneString = 6;
         if (! tuning && ! singleMode && steps.front().capo != 0) capoWait = true;
         refresh();
@@ -370,7 +429,7 @@ private:
         {
             auto take = std::move (detector.finished.front());
             detector.finished.pop_front();
-            if (running && ! finished && ! paused) judgeTake (take);
+            if (running && ! finished && ! paused) { if (freeMode && ! tuning) judgeFree (take); else judgeTake (take); }
         }
         refresh();
     }
@@ -470,6 +529,99 @@ private:
         advance (true);
     }
 
+    // FREE: a take on the chosen string. Same place again = the up-stroke (then down, up ...)
+    void judgeFree (const std::vector<float>& take)
+    {
+        Guide::Step st { slot, 0, freeString, false, true, lastFreeString };
+        auto r = Guide::judge (take, sr, st, lastAcceptedNote, 0.0f, 0.0f);
+        if (! r.ok)
+        {
+            status = juce::String (juce::CharPointer_UTF8 (u8"✗ ")) + r.reason;
+            statusColour = GuideUI::bad;
+            return;
+        }
+        for (auto& w : r.warnings) warnings.addIfNotAlreadyThere (w);
+        const auto key = std::make_pair (r.placedString, r.placedFret);
+        const int n = freeCount[key]++;
+        r.sample.up = (n % 2) == 1;
+        const bool buzzed = r.sample.hasBuzz();
+        if (buzzed)
+        {
+            lastBuzz = r.sample;
+            abRecorded.setVisible (true);
+            abFixed.setVisible (true);
+            warnings.addIfNotAlreadyThere (GuideUI::jp (u8"ビビり（弦がフレットに当たる音）が入った音を直しました（表の 〰 の音。右クリックで聴き比べ・元に戻す）"));
+        }
+        lastFreeString = r.placedString; lastFreeFret = r.placedFret; lastFreeMoved = r.placedString != freeString ? r.placedString : 0;
+        lastAcceptedNote = r.sample.rootNote;
+        const bool up = r.sample.up;
+        pending.push_back (std::move (r.sample));
+        freeOrder.push_back (key);
+        ++doneCount;
+        status = juce::String (juce::CharPointer_UTF8 (u8"✓ ")) + juce::String (lastFreeString) + GuideUI::jp (u8" 弦 ") + juce::String (lastFreeFret) + "F  "
+               + (up ? GuideUI::jp (u8"↑ アップとして録りました") : GuideUI::jp (u8"↓ ダウンとして録りました（同じ所をもう 1 回でアップ）"));
+        if (lastFreeMoved > 0) status << GuideUI::jp (u8"  ※ ") << juce::String (lastFreeMoved) << GuideUI::jp (u8" 弦でしか出ない音なので ") << juce::String (lastFreeMoved) << GuideUI::jp (u8" 弦に入れました");
+        if (buzzed) status << GuideUI::jp (u8"  〰 ビビりを直しました");
+        statusColour = GuideUI::ok;
+        if (pending.size() >= 12) commit();   // into the kit and saved now and then (a crash loses little)
+        refresh();
+    }
+
+    // FREE: the last take was a mistake (only while it is not in the kit yet)
+    void dropLastFree()
+    {
+        if (pending.empty() || freeOrder.empty()) return;
+        pending.pop_back();
+        const auto key = freeOrder.back(); freeOrder.pop_back();
+        if (--freeCount[key] <= 0) freeCount.erase (key);
+        --doneCount;
+        lastAcceptedNote = -1; lastFreeString = 0;
+        status = GuideUI::jp (u8"最後の 1 音を消しました"); statusColour = GuideUI::dim;
+        refresh();
+    }
+
+    void paintFree (juce::Graphics& g, juce::Rectangle<int> body)
+    {
+        using namespace GuideUI;
+        body.removeFromTop (40);   // the string buttons
+        auto big = body.removeFromTop (60);
+        g.setFont (juce::FontOptions (40.0f, juce::Font::bold));
+        g.setColour (text);
+        g.drawText (juce::String (stringName (freeString)) + jp (u8" 弦の好きなフレットを弾く"), big, juce::Justification::centredLeft);
+        g.setColour (dim);
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawText (juce::String (doneCount) + jp (u8" 音"), big, juce::Justification::centredRight);
+        auto line = body.removeFromTop (34);
+        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.setColour (statusColour);
+        g.drawFittedText (paused ? jp (u8"一時停止中") : (detector.isRecording() ? jp (u8"● 録音中…（鳴り終わるまで）") : (status.isNotEmpty() ? status : jp (u8"弾いてください"))),
+                          line, juce::Justification::centredLeft, 1);
+        body.removeFromTop (8);
+        auto meter = body.removeFromTop (22);
+        g.setColour (dim);
+        g.setFont (juce::FontOptions (12.0f));
+        g.drawText (jp (u8"入力"), meter.removeFromLeft (40), juce::Justification::centredLeft);
+        auto mr = meter.removeFromLeft (juce::jmin (420, meter.getWidth() - 150)).toFloat().reduced (0, 5);
+        g.setColour (panelHi);
+        g.fillRoundedRectangle (mr, 3.0f);
+        auto toX = [&] (float db) { return mr.getX() + mr.getWidth() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f); };
+        g.setColour (meterDb > -1.0f ? bad : (meterDb > -12.0f ? accent : ok));
+        g.fillRoundedRectangle (mr.withRight (toX (meterDb)), 3.0f);
+        g.setColour (dim);
+        g.drawText (proc.inputTap.channels.load() == 0 ? jp (u8"入力が見つかりません →「入力の設定」") : juce::String (holdDb, 1) + jp (u8" dB（ピークは -12〜-6 くらいが目安）"),
+                    meter.withTrimmedLeft (10), juce::Justification::centredLeft);
+        body.removeFromTop (12);
+        g.setFont (juce::FontOptions (14.0f));
+        juce::String tips = jp (u8"・弾く弦を上のボタン（かキーの 1〜6）で選んで、その弦の好きなフレットを好きな順に。音の高さからフレットを当てます") + "\n"
+                          + jp (u8"・同じ所を 2 回弾くと、1 回目がダウン、2 回目がアップ。1 回だけでも使えます") + "\n"
+                          + jp (u8"・1 回だけ弾いて鳴り終わるまで伸ばす。ほかの弦は鳴らさない（前の弦は手でミュート）") + "\n"
+                          + jp (u8"・間違えたら「← 1 つ戻る」で最後の 1 音を消せます（弦を替える・12 音ごとにキットへ入ります）") + "\n"
+                          + jp (u8"・終わったら「閉じる」。キットに入れて保存します");
+        if (slot == Kit::slotMute) tips << "\n" << jp (u8"・ブリッジミュートで（6〜4 弦がおすすめ）");
+        if (! warnings.isEmpty()) tips << "\n" << jp (u8"・気になる点 ") << warnings.size() << jp (u8" 件");
+        g.drawFittedText (tips, body.withTrimmedBottom (4), juce::Justification::topLeft, 10);
+    }
+
     void advance (bool accepted)
     {
         juce::ignoreUnused (accepted);
@@ -494,7 +646,12 @@ private:
     void commit()
     {
         if (pending.empty()) return;
-        proc.putTakes (pending);
+        // FREE: a place played for the first time this session replaces both strokes recorded there before
+        std::vector<std::array<int, 3>> clear;
+        if (freeMode)
+            for (auto& t : pending)
+                if (clearedCells.insert ({ t.string, t.fret }).second) clear.push_back ({ t.slot, t.string, t.fret });
+        proc.putTakes (pending, clear);
         pending.clear();
         save();
     }
@@ -516,7 +673,7 @@ private:
         stopTimer();
         proc.inputTap.active.store (false);
         writer.reset();
-        if (onHighlight) onHighlight (0, -1, false);
+        if (onHighlight) onHighlight (0, -1, false, false);
         refresh();
     }
 
@@ -524,13 +681,15 @@ private:
     {
         if (onHighlight)
         {
-            if (running && tuning) onHighlight (tuneString, 0, detector.isRecording());
+            if (running && freeMode) onHighlight (freeString, lastFreeString == freeString ? lastFreeFret : -1, detector.isRecording(), true);
+            else if (running && tuning) onHighlight (tuneString, 0, detector.isRecording(), false);
             else if (running && ! finished && index < (int) steps.size())
-                onHighlight (steps[(size_t) index].string, steps[(size_t) index].capo, detector.isRecording());
-            else onHighlight (0, -1, false);
+                onHighlight (steps[(size_t) index].string, steps[(size_t) index].capo, detector.isRecording(), false);
+            else onHighlight (0, -1, false, false);
         }
-        backButton.setEnabled (running && index > 0);
-        skipButton.setEnabled (running);
+        for (int i = 0; i < stringButtons.size(); ++i) stringButtons[i]->setToggleState (freeMode && 6 - i == freeString, juce::dontSendNotification);
+        backButton.setEnabled (running && (freeMode ? ! pending.empty() : index > 0));
+        skipButton.setEnabled (running && (! freeMode || tuning));
         pauseButton.setEnabled (running);
         repaint();
     }
@@ -538,11 +697,18 @@ private:
     bool keyPressed (const juce::KeyPress& k) override
     {
         if (k == juce::KeyPress::spaceKey && running) { pauseButton.triggerClick(); return true; }
+        if (freeMode && running && k.getTextCharacter() >= '1' && k.getTextCharacter() <= '6') { chooseString (k.getTextCharacter() - '0'); return true; }
         return false;
     }
 
     AIOGuitarProcessor& proc;
-    juce::OwnedArray<juce::TextButton> layerButtons;
+    juce::OwnedArray<juce::TextButton> layerButtons, stringButtons;   // stringButtons: 6 .. 1 (FREE)
+    juce::TextButton freeButton;
+    bool freeMode = false;
+    int freeString = 6, lastFreeString = 0, lastFreeFret = -1, lastFreeMoved = 0;
+    std::map<std::pair<int, int>, int> freeCount;          // takes at (string, fret) this session: even = down, odd = up
+    std::vector<std::pair<int, int>> freeOrder;            // where the pending takes went (for 1 つ戻る)
+    std::set<std::pair<int, int>> clearedCells;            // places whose earlier takes were replaced this session
     juce::TextButton settingsButton, closeButton, backButton, skipButton, pauseButton, abRecorded, abFixed;
     Kit::Sample lastBuzz;   // the last take with a buzz (A/B)
     juce::ComboBox inputBox;

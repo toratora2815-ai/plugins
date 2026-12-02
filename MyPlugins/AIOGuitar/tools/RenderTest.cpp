@@ -2650,6 +2650,78 @@ int main (int argc, char** argv)
         for (auto& smp : kit->samples) if (smp.slot == Kit::slotSoft && smp.string == 5 && smp.fret == 7) ++at7;
         check (guide.isFinished() && at7 == 2, "one note again: 5th string 7th fret added (down + up)");
 
+        // FREE (自由に弾く): pick a string, any fret in any order; same place twice = down then up
+        {
+            guide.startFree (Kit::slotMedium, 4);
+            stream.clear(); fed = 0;
+            silence (0.3);
+            check (guide.isRunning() && guide.isFreeMode() && guide.isTuning(), "FREE: starts with the tuning check (the fret is read from the pitch)");
+            for (int str = 6; str >= 1; --str) { pluck (Kit::kOpen[str], 0.2f, 2.5, 5.0f); feed(); }
+            check (! guide.isTuning(), "FREE: tuning check passed");
+            const double ln = 2.2;
+            for (int f : { 7, 2, 7, 0, 12 }) { pluck (Kit::kOpen[4] + f, 0.2f, ln, (r2.nextFloat() * 2.0f - 1.0f) * 15.0f); feed(); }
+            const int after4 = guide.pendingCount();
+            guide.chooseString (6);   // another string: what was played goes into the kit
+            check (after4 == 5 && guide.pendingCount() == 0, "FREE: 5 notes on string 4, stored when the string changes (" + juce::String (after4) + ")");
+            pluck (Kit::kOpen[6] + 0, 0.2f, 3.0); feed();
+            pluck (Kit::kOpen[6] + 5, 0.2f, 3.0); feed();   // A2: also the open 5th string, but string 6 is chosen
+            guide.chooseString (2);
+            pluck (41, 0.2f, 3.0); feed();                   // F2: only on string 6 -> string 6, fret 1 (whatever is chosen)
+            check (guide.statusText().contains ("6"), "FREE: a note only string 6 has goes there (" + guide.statusText() + ")");
+            guide.chooseString (6);
+            const int before = guide.pendingCount();
+            pluck (74, 0.2f, 2.0); feed();                   // D5 cannot be played on string 6
+            check (guide.pendingCount() == before && guide.statusText().contains (juce::String (juce::CharPointer_UTF8 (u8"出ない音"))),
+                   "FREE: a note the chosen string cannot play is refused (" + guide.statusText() + ")");
+            // the same string: 12th fret, then open (the open note's harmonics are not the old note ringing)
+            guide.chooseString (3);
+            pluck (Kit::kOpen[3] + 12, 0.2f, 2.0); feed();
+            pluck (Kit::kOpen[3] + 0, 0.2f, 2.5); feed();
+            check (guide.statusText().contains ("3") && guide.statusText().contains ("0F"), "FREE: 12th fret then open on one string is fine (" + guide.statusText() + ")");
+            guide.chooseString (6);
+            const int beforeOff = guide.pendingCount();
+            pluck (Kit::kOpen[6], 0.2f, 3.0, -60.0f); feed();   // tuned down: not the 11th fret
+            check (guide.pendingCount() == beforeOff, "FREE: a low E tuned 60 cents down is refused (" + guide.statusText() + ")");
+            pluck (Kit::kOpen[6] + 4, 0.2f, 3.0, 45.0f); feed();   // half way to the next fret
+            check (guide.pendingCount() == beforeOff && guide.statusText().contains (juce::String (juce::CharPointer_UTF8 (u8"セント"))),
+                   "FREE: 45 cents off is refused, not put on a neighbouring fret (" + guide.statusText() + ")");
+            const int before2 = guide.pendingCount();
+            pluck (Kit::kOpen[6] + 3, 0.2f, 3.0); feed();    // a mistake...
+            const int withMistake = guide.pendingCount();
+            guide.dropLastFreeForTest();                    // ... taken back
+            check (withMistake == before2 + 1 && guide.pendingCount() == before2, "FREE: back drops the last note");
+            silence (0.5); feed();
+            guide.stop();
+            auto k2 = gp.getKit();
+            std::map<std::pair<int, int>, int> downs, ups;
+            int wrongPitch = 0;
+            for (auto& smp : k2->samples)
+                if (smp.slot == Kit::slotMedium)
+                {
+                    (smp.up ? ups : downs)[{ smp.string, smp.fret }]++;
+                    if (smp.rootNote != Kit::kOpen[smp.string] + smp.fret) ++wrongPitch;
+                }
+            auto has = [&] (std::map<std::pair<int, int>, int>& m, int st, int fr) { return m.count ({ st, fr }) > 0; };
+            const bool placesOk = has (downs, 4, 7) && has (ups, 4, 7) && has (downs, 4, 2) && has (downs, 4, 0) && has (downs, 4, 12)
+                                  && has (downs, 6, 0) && has (downs, 6, 5) && has (downs, 6, 1) && ! has (downs, 6, 3) && ! has (ups, 4, 2)
+                                  && has (downs, 3, 12) && has (downs, 3, 0);
+            int total = 0; for (auto& kv : downs) total += kv.second; for (auto& kv : ups) total += kv.second;
+            check (placesOk && total == 10 && wrongPitch == 0, "FREE: kit has 10 medium takes on the right string / fret, 4-7 down + up ("
+                   + juce::String (total) + " takes, " + juce::String (wrongPitch) + " off)");
+            // a new session: playing 4-7 once replaces both of its old strokes (no up from another day left with it)
+            guide.startFree (Kit::slotMedium, 4);
+            stream.clear(); fed = 0; silence (0.3);
+            for (int str = 6; str >= 1; --str) { pluck (Kit::kOpen[str], 0.2f, 2.5, 5.0f); feed(); }
+            pluck (Kit::kOpen[4] + 7, 0.1f, ln); feed();
+            silence (0.5); feed();
+            guide.stop();
+            {
+                int d47 = 0, u47 = 0;
+                for (auto& smp : gp.getKit()->samples) if (smp.slot == Kit::slotMedium && smp.string == 4 && smp.fret == 7) (smp.up ? u47 : d47)++;
+                check (d47 == 1 && u47 == 0, "FREE: a place played again replaces both old strokes (" + juce::String (d47) + " down, " + juce::String (u47) + " up)");
+            }
+        }
+
         // mains hum on the input: recorded anyway, with a warning
         guide.startSingle (Kit::slotSoft, 4, 2);
         stream.clear(); fed = 0;
@@ -2808,7 +2880,7 @@ int main (int argc, char** argv)
             guide.start (Kit::slotSoft);
             for (int k = 0; k < 15; ++k) guide.pump();   // a few steps in (via skip)
             StringGrid grid (gp);
-            guide.onHighlight = [&] (int s2, int f2, bool rec) { grid.setHighlight (s2, f2, rec); };
+            guide.onHighlight = [&] (int s2, int f2, bool rec, bool row) { grid.setHighlight (s2, f2, rec, row); };
             for (int k = 0; k < 15; ++k) { juce::MouseEvent* none = nullptr; juce::ignoreUnused (none); }
             juce::Component holder;
             holder.setSize (1076, 760);
@@ -2824,6 +2896,14 @@ int main (int argc, char** argv)
             auto f = outDir.getChildFile ("guide.png"); f.deleteFile();
             juce::FileOutputStream fos (f);
             if (fos.openedOk()) { juce::PNGImageFormat fmt; fmt.writeImageToStream (img, fos); }
+            // FREE: string 4 chosen
+            guide.startFree (Kit::slotMedium, 4);
+            guide.pump();
+            for (int i = 0; i < 3; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (60);
+            auto img2 = holder.createComponentSnapshot (holder.getLocalBounds(), true, 1.0f);
+            auto f2 = outDir.getChildFile ("guide_free.png"); f2.deleteFile();
+            juce::FileOutputStream fos2 (f2);
+            if (fos2.openedOk()) { juce::PNGImageFormat fmt; fmt.writeImageToStream (img2, fos2); }
             holder.removeAllChildren();
         }
         guide.stop();

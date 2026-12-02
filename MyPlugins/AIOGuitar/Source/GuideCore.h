@@ -6,6 +6,8 @@
 #include "SampleKit.h"
 #include <vector>
 #include <deque>
+#include <map>
+#include <set>
 
 namespace Guide
 {
@@ -84,8 +86,29 @@ struct Step
     int capo = 0;       // fret the capo is on (the note is the open string with the capo)
     int string = 6;     // 1..6, 0 = brushing (all strings)
     bool up = false;
+    bool free = false;  // FREE: any fret on the chosen string, any order (the fret comes from the pitch; capo = the fret then)
+    int prevString = 0; // FREE: the string the last note went to (the same string: that note is stopped by the new one)
     int expectedNote() const { return string >= 1 ? Kit::kOpen[string] + capo : -1; }
 };
+
+// FREE (自由に弾く): where a measured note goes. On the chosen string when it can be played there (frets 0..kMaxFret);
+// otherwise on the only string it can be played on at all (the lowest notes are only on string 6, the highest only on 1).
+// false = neither (it is on other strings, not the chosen one: the wrong string was chosen)
+constexpr int kMaxFret = 22;   // as far as the STRINGS & FRETS table goes
+inline int stringsFor (int note, int* only = nullptr)
+{
+    int n = 0;
+    for (int s = 1; s <= 6; ++s) if (note - Kit::kOpen[s] >= 0 && note - Kit::kOpen[s] <= kMaxFret) { ++n; if (only) *only = s; }
+    return n;
+}
+inline bool placeFree (int note, int chosen, int& string, int& fret)
+{
+    if (chosen >= 1 && chosen <= 6 && note - Kit::kOpen[chosen] >= 0 && note - Kit::kOpen[chosen] <= kMaxFret)
+    { string = chosen; fret = note - Kit::kOpen[chosen]; return true; }
+    int only = 0;
+    if (stringsFor (note, &only) == 1) { string = only; fret = note - Kit::kOpen[only]; return true; }
+    return false;
+}
 
 // the same order as README: capo 0/3/6/9/12 (+15 on strings 3-1), low string -> high, down then up;
 // palm mute: strings 6-4 at 0/3/6/9; brushing: down, up x 4
@@ -264,6 +287,7 @@ struct Result
     Kit::Sample sample;
     float peakDb = -200.0f;
     bool wrongNote = false;       // pitch says another string / capo position
+    int  placedString = 0, placedFret = -1;   // FREE: where it went (the string can differ from the chosen one: see placeFree)
 };
 
 inline float energyAt (const std::vector<float>& x, int a, int b, double sr, double hz);
@@ -297,9 +321,10 @@ inline float energyAt (const std::vector<float>& x, int a, int b, double sr, dou
 // prevNote: the note played just before (-1 none) - its string should be muted by now.
 // belowDb / aboveDb: loudness of the same note in the layer under / over this one (0 = not recorded):
 // MEDIUM is compared with SOFT and HARD, HARD with MEDIUM (else SOFT)
-inline Result judge (const std::vector<float>& take, double sr, const Step& st, int prevNote, float belowDb, float aboveDb = 0.0f)
+inline Result judge (const std::vector<float>& take, double sr, const Step& stIn, int prevNote, float belowDb, float aboveDb = 0.0f)
 {
     Result r;
+    Step st = stIn;
     juce::AudioBuffer<float> b (1, (int) take.size());
     for (size_t i = 0; i < take.size(); ++i) b.setSample (0, (int) i, take[i]);
     const float pk = b.getMagnitude (0, b.getNumSamples());
@@ -308,6 +333,37 @@ inline Result judge (const std::vector<float>& take, double sr, const Step& st, 
     if (r.peakDb < -40.0f) { r.reason = juce::String (juce::CharPointer_UTF8 (u8"音が小さすぎます（入力つまみを上げて）")); return r; }
 
     const bool brush = st.slot == Kit::slotBrush;
+
+    // FREE: the note decides the fret (and the string, when it can only be on one). Measured with the same slicer;
+    // an octave slip (weak fundamental) is taken back only when the measured note is nowhere on the guitar
+    // (a note in range but not on the chosen string is the wrong string, not a slip)
+    bool placed = ! st.free || brush;
+    if (! placed)
+    {
+        auto pre = Kit::slice (b, sr, st.slot);
+        if (pre.samples.size() == 1)
+        {
+            const int note = pre.samples.front().rootNote;
+            int s = 0, f = -1;
+            if (placeFree (note, st.string, s, f)) { st.string = s; st.capo = f; placed = true; }
+            else if (note < Kit::kOpen[6])   // under the low E: the guitar is tuned down, not an octave slip (it would land 10-11 frets up)
+            {
+                r.wrongNote = true;
+                r.reason = juce::String (juce::CharPointer_UTF8 (u8"6 弦の開放より低い音です（チューニングを確認）"));
+                return r;
+            }
+            else if (stringsFor (note) == 0)   // above the guitar: an octave slip (a weak fundamental read an octave up)
+                for (int oct : { -12, -24 })
+                    if (placeFree (note + oct, st.string, s, f)) { st.string = s; st.capo = f; placed = true; break; }
+            if (! placed)
+            {
+                r.wrongNote = true;
+                r.reason = juce::MidiMessage::getMidiNoteName (note, true, true, 3) + juce::String (juce::CharPointer_UTF8 (u8" は "))
+                         + juce::String (st.string) + juce::String (juce::CharPointer_UTF8 (u8" 弦では出ない音です（弦のボタンを選び直して）"));
+                return r;
+            }
+        }
+    }
 
     // it must start with a pick: the click in the highs within the first 40 ms, well above what came before
     if (! brush)
@@ -364,7 +420,9 @@ inline Result judge (const std::vector<float>& take, double sr, const Step& st, 
             }
     }
     // the previous string still ringing (checked before the pitch: it is what confuses it)
-    if (! brush && prevNote >= 0 && prevNote != st.expectedNote() && st.slot != Kit::slotMute)
+    // FREE on the same string: the new note stopped the old one (and the old one may sit on its 2nd / 3rd harmonic)
+    if (! brush && placed && prevNote >= 0 && prevNote != st.expectedNote() && st.slot != Kit::slotMute
+        && ! (st.free && st.prevString == st.string))
     {
         const int a = (int) (0.15 * sr), e = (int) (0.6 * sr);
         const float rel = energyAround (take, a, e, sr, juce::MidiMessage::getMidiNoteInHertz (prevNote))
@@ -376,7 +434,7 @@ inline Result judge (const std::vector<float>& take, double sr, const Step& st, 
     }
 
     // mains hum (50 Hz east / 60 Hz west Japan): below every guitar note, so easy to see. A warning only
-    if (! brush && take.size() > (size_t) (0.7 * sr))
+    if (! brush && placed && take.size() > (size_t) (0.7 * sr))
     {
         const int a = (int) (0.15 * sr), e = (int) (0.65 * sr);
         const float note = energyAround (take, a, e, sr, juce::MidiMessage::getMidiNoteInHertz (st.expectedNote()));
@@ -417,8 +475,16 @@ inline Result judge (const std::vector<float>& take, double sr, const Step& st, 
                      + juce::String (juce::CharPointer_UTF8 (u8" 半音ずれています（弦かカポの位置を確認）"));
             return r;
         }
+        // FREE: half way to the next fret would put it on the wrong one (the fixed order catches this as "wrong note")
+        if (st.free && std::abs (s.cents) > 35.0f)
+        {
+            r.wrongNote = true;
+            r.reason = juce::String (juce::CharPointer_UTF8 (u8"音程が ")) + juce::String (juce::roundToInt (s.cents))
+                     + juce::String (juce::CharPointer_UTF8 (u8" セントずれています（チューニングを確認してもう一回）"));
+            return r;
+        }
         if (std::abs (s.cents) > 25.0f)
-            r.warnings.add (juce::String (juce::CharPointer_UTF8 (u8"音程が ")) + juce::String (s.cents, 0)
+            r.warnings.add (juce::String (juce::CharPointer_UTF8 (u8"音程が ")) + juce::String (juce::roundToInt (s.cents))
                             + juce::String (juce::CharPointer_UTF8 (u8" セントずれた音があります（Pitch Correct で直ります）")));
         if (len < (st.slot == Kit::slotMute ? 0.15 : 0.4))
         {
@@ -427,6 +493,7 @@ inline Result judge (const std::vector<float>& take, double sr, const Step& st, 
         }
         s.string = st.string;
         s.fret = st.capo;
+        r.placedString = st.string; r.placedFret = st.capo;
         const float db = juce::Decibels::gainToDecibels (s.rawRms);
         if (st.slot == Kit::slotHard && belowDb < 0.0f && db - belowDb < 3.0f)
             r.warnings.add (juce::String (juce::CharPointer_UTF8 (u8"HARD が一つ下の層（MEDIUM か SOFT）とあまり変わらない音があります（もっと強く弾くと差が出ます）")));

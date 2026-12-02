@@ -643,6 +643,11 @@ void StringGrid::paint (juce::Graphics& g)
             if (hover == juce::Point<int> (f, s)) fill = fill.brighter (0.4f);
             g.setColour (fill);
             g.fillRect (cr);
+            if (hlRow && s == hlString)   // FREE: the string being recorded
+            {
+                g.setColour ((hlRec ? juce::Colour (0xffff3b30) : Pal::guitar).withAlpha (0.18f));
+                g.fillRect (cr);
+            }
             if (s == hlString && f == hlFret)
             {
                 g.setColour ((hlRec ? juce::Colour (0xffff3b30) : Pal::guitar).withAlpha (0.5f));
@@ -812,7 +817,7 @@ MyGuitarPage::MyGuitarPage (AIOGuitarProcessor& p)
     addChildComponent (guide);
     kit.onGuide = [this] { showGuide (true); };
     guide.onClose = [this] { showGuide (false); };
-    guide.onHighlight = [this] (int s, int f, bool rec) { grid.setHighlight (s, f, rec); };
+    guide.onHighlight = [this] (int s, int f, bool rec, bool row) { grid.setHighlight (s, f, rec, row); };
     grid.onMenu = [this, &p] (int s, int f)
     {
         juce::PopupMenu m;

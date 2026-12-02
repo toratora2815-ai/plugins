@@ -778,10 +778,13 @@ void AIOGuitarProcessor::applySlice (int slot, Kit::SliceResult res)
     publish (kit);
 }
 
-void AIOGuitarProcessor::putTakes (const std::vector<Kit::Sample>& takes)
+void AIOGuitarProcessor::putTakes (const std::vector<Kit::Sample>& takes, const std::vector<std::array<int, 3>>& cellsToClear)
 {
     if (takes.empty()) return;
     auto kit = editKit ? std::make_shared<Kit::GuitarKit> (*editKit) : std::make_shared<Kit::GuitarKit>();
+    for (auto& c : cellsToClear)
+        kit->samples.erase (std::remove_if (kit->samples.begin(), kit->samples.end(), [&] (const Kit::Sample& s)
+        { return s.slot == c[0] && s.string == c[1] && s.fret == c[2]; }), kit->samples.end());
     for (auto& t : takes)
     {
         kit->samples.erase (std::remove_if (kit->samples.begin(), kit->samples.end(), [&] (const Kit::Sample& s)

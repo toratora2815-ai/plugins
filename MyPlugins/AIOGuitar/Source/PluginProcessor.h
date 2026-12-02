@@ -110,7 +110,9 @@ public:
     Guide::InputTap inputTap;
     double getSampleRateNow() const { return sr; }
     // put recorded takes into the kit: the same slot / string / fret / direction is replaced
-    void putTakes (const std::vector<Kit::Sample>& takes);
+    // cellsToClear (slot, string, fret): everything recorded there goes first (FREE: a place played again this session
+    // must not pair its new down-stroke with an up-stroke from another day)
+    void putTakes (const std::vector<Kit::Sample>& takes, const std::vector<std::array<int, 3>>& cellsToClear = {});
 
     // tests only: told about every note that starts (note, string, take direction, sample clock)
     std::function<void (int note, int string, int strumUp, juce::int64 clock)> testNoteLog;

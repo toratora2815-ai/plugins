@@ -138,7 +138,11 @@ public:
 
     // RECORD GUIDE: the cell to play now glows. Right-click a cell: the buzz fix of its takes (A/B, off),
     // and in the app: record just that note again
-    void setHighlight (int string, int fret, bool recording) { if (hlString != string || hlFret != fret || hlRec != recording) { hlString = string; hlFret = fret; hlRec = recording; repaint(); } }
+    // wholeRow: the RECORD GUIDE's FREE mode (the chosen string is lit along its length)
+    void setHighlight (int string, int fret, bool recording, bool wholeRow = false)
+    {
+        if (hlString != string || hlFret != fret || hlRec != recording || hlRow != wholeRow) { hlString = string; hlFret = fret; hlRec = recording; hlRow = wholeRow; repaint(); }
+    }
     std::function<void (int string, int fret)> onMenu;
 
 private:
@@ -158,7 +162,7 @@ private:
     int pressedNote = -1, shownVersion = -1;
     bool shownFix = true;
     int hlString = 0, hlFret = -1;
-    bool hlRec = false;
+    bool hlRec = false, hlRow = false;
 };
 
 class PlaySettings : public juce::Component
