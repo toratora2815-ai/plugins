@@ -2,21 +2,58 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 
+// 1.1.0 から: 生成りの地に墨色、線は細く、色は層の布の色と朱色 1 つだけ（すっきり見せる）
 namespace sqcol
 {
-    const juce::Colour bg (0xff1c181d), panel (0xff272128), line (0xff3a3239), text (0xffefe6dc), dim (0xff9a8f88);
-    const juce::Colour accent (0xffff8a5c);
-    // 層ごとの「布」の色
-    const juce::Colour patch[sq::maxLayers] = { juce::Colour (0xffff8a5c), juce::Colour (0xffe9c46a), juce::Colour (0xff4fb3a9), juce::Colour (0xffb79ced),
-                                                juce::Colour (0xff8fbf6a), juce::Colour (0xffef7fa6), juce::Colour (0xff6aa9e9), juce::Colour (0xffd6b98c) };
+    const juce::Colour paper (0xfff3f0e9), paper2 (0xffe9e5dc), hair (0xffd5cfc4), ink (0xff1f1d1b), dim (0xff7a756d);
+    const juce::Colour accent (0xffc4553c);   // 朱色: 再生位置・ミュート・落とす所・お知らせだけ
+    // 層ごとの「布」の色（くすませた色）
+    const juce::Colour patch[sq::maxLayers] = { juce::Colour (0xffc98066), juce::Colour (0xffcaa85a), juce::Colour (0xff6e9a8c), juce::Colour (0xff8e85b6),
+                                                juce::Colour (0xff98a768), juce::Colour (0xffc78598), juce::Colour (0xff6c8fb4), juce::Colour (0xffab9476) };
+    inline juce::Font font (float h, bool bold = false, float kern = 0.0f)
+    {
+        return juce::Font (juce::FontOptions ("Avenir Next", bold ? "Demi Bold" : "Medium", h).withKerningFactor (kern));
+    }
 }
 
 class QuiltLook : public juce::LookAndFeel_V4
 {
 public:
     QuiltLook();
-    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
+    juce::Font getTextButtonFont (juce::TextButton&, int h) override { return sqcol::font (juce::jmin (13.0f, h * 0.48f), true, 0.04f); }
+    void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return sqcol::font (12.5f); }
+    juce::Font getPopupMenuFont() override { return sqcol::font (13.5f); }
+};
+
+// 細い線のつまみ（名前と値を上に、線を下に）
+class LineSlider : public juce::Slider
+{
+public:
+    LineSlider();
+    juce::String title;
+    juce::Colour tint { sqcol::ink };
+    bool bipolar = false, small = false;
+    void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent& e) override { Slider::mouseEnter (e); repaint(); }
+    void mouseExit (const juce::MouseEvent& e) override { Slider::mouseExit (e); repaint(); }
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+};
+
+// 文字を並べた切り替え（LENGTH・GRID）
+class Segments : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    Segments (juce::RangedAudioParameter& p, const juce::StringArray& labels, const juce::String& title);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+private:
+    juce::Rectangle<float> cell (int i) const;
+    juce::StringArray items;
+    juce::String title;
+    int index = 0;
+    juce::ParameterAttachment att;
 };
 
 // 左の素材入れ（ドロップ・試聴・✕ で外す）
@@ -46,8 +83,7 @@ struct LayerStrip
 {
     juce::Label name;
     juce::TextButton hold { "HOLD" }, reroll { juce::String::fromUTF8 ("\xe2\x86\xbb") }, mute { "M" };
-    juce::Slider vol;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volAtt;
+    LineSlider vol;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAtt;
 };
 
@@ -58,7 +94,7 @@ public:
     explicit QuiltView (ScrapQuiltProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
     int rows = 4;
-    int stripW = 250;
+    int stripW = 236;
 private:
     ScrapQuiltProcessor& proc;
 };
@@ -71,6 +107,8 @@ public:
     juce::String title { "DRAG WAV" }, sub;
     bool enabled = false;
     void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
     void mouseDown (const juce::MouseEvent&) override { dragging = false; }
     void mouseDrag (const juce::MouseEvent& e) override
     {
@@ -96,13 +134,7 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
-    struct Knob
-    {
-        juce::Slider slider;
-        juce::Label label;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
-    };
-    void setupKnob (Knob&, const char* id, const char* name, juce::Colour, const juce::String& tip, bool big);
+    void setupKnob (LineSlider&, const char* id, const char* name, const juce::String& tip, bool small);
     void timerCallback() override;
     void updateKeeps();
     void openChooser();
@@ -120,17 +152,16 @@ private:
     juce::TextButton auditionButton { "PLAY WHILE STOPPED" };
     DragTile dragTile;
 
-    Knob density, chop, pitch, chaos, count, transpose, level;
-    juce::ComboBox barsBox, gridBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> barsAtt, gridAtt;
-    juce::Label barsLabel, gridLabel;
+    LineSlider density, chop, pitch, chaos, count, transpose, level;
+    Segments barsSeg, gridSeg;
 
-    plink::LinkBar linkBar { processor.apvts, sqcol::accent, sqcol::panel, sqcol::text };
-    myp::PresetBar presetBar { processor.myPresets, sqcol::accent, sqcol::panel, sqcol::text };
-    static constexpr int footerH = 40;
+    plink::LinkBar linkBar { processor.apvts, sqcol::ink, sqcol::paper2, sqcol::ink };
+    myp::PresetBar presetBar { processor.myPresets, sqcol::ink, sqcol::paper2, sqcol::ink };
+    static constexpr int footerH = 40, headerH = 64;
 
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Rectangle<int> knobArea;
+    juce::Rectangle<int> controlsArea;
+    int dividerX = 0;
     int seenVersion = -1, seenCount = -1;
     juce::String status;
     int statusTicks = 0;

@@ -5,86 +5,184 @@ using namespace sqcol;
 //==============================================================================
 QuiltLook::QuiltLook()
 {
-    setColour (juce::Slider::textBoxTextColourId, text);
-    setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
-    setColour (juce::Label::textColourId, text);
-    setColour (juce::TextButton::buttonColourId, panel.brighter (0.08f));
-    setColour (juce::TextButton::buttonOnColourId, accent);
-    setColour (juce::TextButton::textColourOffId, text);
-    setColour (juce::TextButton::textColourOnId, bg);
-    setColour (juce::ComboBox::backgroundColourId, panel.brighter (0.08f));
-    setColour (juce::ComboBox::outlineColourId, line);
-    setColour (juce::ComboBox::textColourId, text);
-    setColour (juce::ComboBox::arrowColourId, accent);
-    setColour (juce::PopupMenu::backgroundColourId, panel);
-    setColour (juce::PopupMenu::textColourId, text);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, accent);
-    setColour (juce::PopupMenu::highlightedTextColourId, bg);
+    setDefaultSansSerifTypefaceName ("Avenir Next");
+    setColour (juce::Label::textColourId, ink);
+    setColour (juce::TextButton::buttonColourId, paper);
+    setColour (juce::TextButton::buttonOnColourId, ink);
+    setColour (juce::TextButton::textColourOffId, ink);
+    setColour (juce::TextButton::textColourOnId, paper);
+    setColour (juce::ComboBox::backgroundColourId, paper);
+    setColour (juce::ComboBox::outlineColourId, hair);
+    setColour (juce::ComboBox::textColourId, ink);
+    setColour (juce::ComboBox::arrowColourId, dim);
+    setColour (juce::PopupMenu::backgroundColourId, paper);
+    setColour (juce::PopupMenu::textColourId, ink);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, ink);
+    setColour (juce::PopupMenu::highlightedTextColourId, paper);
     setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
-    setColour (juce::TooltipWindow::backgroundColourId, panel.brighter (0.2f));
-    setColour (juce::TooltipWindow::textColourId, text);
-    setColour (juce::TooltipWindow::outlineColourId, line);
+    setColour (juce::ScrollBar::thumbColourId, hair);
+    setColour (juce::TextEditor::backgroundColourId, paper);
+    setColour (juce::TextEditor::textColourId, ink);
+    setColour (juce::TextEditor::outlineColourId, hair);
+    setColour (juce::TextEditor::focusedOutlineColourId, ink);
+    setColour (juce::TooltipWindow::backgroundColourId, paper2);
+    setColour (juce::TooltipWindow::textColourId, ink);
+    setColour (juce::TooltipWindow::outlineColourId, hair);
+    setColour (juce::AlertWindow::backgroundColourId, paper);
+    setColour (juce::AlertWindow::textColourId, ink);
 }
 
-void QuiltLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s)
-{
-    const auto c = s.findColour (juce::Slider::rotarySliderFillColourId);
-    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (4.0f);
-    const float size = juce::jmin (r.getWidth(), r.getHeight());
-    r = r.withSizeKeepingCentre (size, size);
-    const float th = juce::jmax (3.0f, size * 0.09f);
-    const auto ctr = r.getCentre();
-    const float rad = size * 0.5f - th * 0.5f;
-    juce::Path bgArc, valArc;
-    bgArc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, start, end, true);
-    g.setColour (line);
-    g.strokePath (bgArc, juce::PathStrokeType (th, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    const bool bip = s.getProperties()["bipolar"];
-    const float a0 = bip ? (start + end) * 0.5f : start, a1 = start + pos * (end - start);
-    valArc.addCentredArc (ctr.x, ctr.y, rad, rad, 0.0f, juce::jmin (a0, a1), juce::jmax (a0, a1), true);
-    g.setColour (c);
-    g.strokePath (valArc, juce::PathStrokeType (th, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    // 中: 布の丸い当て布
-    g.setColour (panel.brighter (0.12f));
-    g.fillEllipse (r.reduced (th * 1.8f));
-    juce::Path stitch;
-    stitch.addEllipse (r.reduced (th * 2.6f));
-    juce::Path dashed;
-    const float dash[] = { 3.0f, 3.0f };
-    juce::PathStrokeType (1.0f).createDashedStroke (dashed, stitch, dash, 2);
-    g.setColour (c.withAlpha (0.35f));
-    g.fillPath (dashed);
-    const float ang = a1 - juce::MathConstants<float>::halfPi;
-    const float r0 = rad * 0.25f, r1 = rad - th * 1.6f;
-    g.setColour (text);
-    g.drawLine (ctr.x + r0 * std::cos (ang), ctr.y + r0 * std::sin (ang), ctr.x + r1 * std::cos (ang), ctr.y + r1 * std::sin (ang), 2.5f);
-}
-
-void QuiltLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& base, bool over, bool down)
+// ボタンの形: "solid" = 墨で塗る（ROLL）/ "plain" = 文字だけ / それ以外 = 細い枠。ON の間は buttonOnColourId で塗る
+void QuiltLook::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-    auto c = b.getToggleState() ? b.findColour (juce::TextButton::buttonOnColourId) : base;
-    if (! b.isEnabled()) c = c.withAlpha (0.4f);
-    if (down) c = c.darker (0.2f); else if (over) c = c.brighter (0.08f);
-    g.setColour (c);
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (b.getToggleState() ? c.brighter (0.3f) : line);
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    const auto style = b.getProperties()["sq"].toString();
+    const float alpha = b.isEnabled() ? 1.0f : 0.35f;
+    if (style == "solid")
+    {
+        g.setColour ((down ? ink.brighter (0.25f) : over ? ink.brighter (0.12f) : ink).withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (r, 3.0f);
+        return;
+    }
+    if (b.getToggleState())
+    {
+        g.setColour (b.findColour (juce::TextButton::buttonOnColourId).withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (r, 3.0f);
+        return;
+    }
+    if (b.isEnabled() && (over || down))
+    {
+        g.setColour (ink.withAlpha (down ? 0.10f : 0.05f));
+        g.fillRoundedRectangle (r, 3.0f);
+    }
+    if (style != "plain")
+    {
+        g.setColour (hair.withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+    }
+}
+
+void QuiltLook::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
+{
+    auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+    g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
+    g.fillRoundedRectangle (r, 3.0f);
+    g.setColour (hair);
+    g.drawRoundedRectangle (r, 3.0f, 1.0f);
+    juce::Path p;
+    const float cx = (float) w - 11.0f, cy = h * 0.5f;
+    p.startNewSubPath (cx - 3.5f, cy - 1.5f);
+    p.lineTo (cx, cy + 2.0f);
+    p.lineTo (cx + 3.5f, cy - 1.5f);
+    g.setColour (dim);
+    g.strokePath (p, juce::PathStrokeType (1.2f));
+}
+
+//==============================================================================
+LineSlider::LineSlider()
+{
+    setSliderStyle (juce::Slider::LinearHorizontal);
+    setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    setSliderSnapsToMousePosition (false);
+    setMouseDragSensitivity (220);
+}
+
+void LineSlider::paint (juce::Graphics& g)
+{
+    const float x0 = (float) getPositionOfValue (getMinimum()), x1 = (float) getPositionOfValue (getMaximum());
+    const float xv = (float) getPositionOfValue (getValue());
+    const float ty = (float) getHeight() - (small ? 5.0f : 7.0f);
+    const bool hot = isMouseOverOrDragging();
+
+    // 名前と値
+    const float textH = small ? 10.5f : 12.0f;
+    auto top = juce::Rectangle<float> (x0, 0.0f, x1 - x0, ty - (small ? 3.0f : 6.0f));
+    if (title.isNotEmpty())
+    {
+        g.setColour (dim);
+        g.setFont (font (small ? 10.0f : 10.5f, true, 0.12f));
+        g.drawText (title, top, juce::Justification::bottomLeft);
+    }
+    g.setColour (hot ? ink : ink.withAlpha (0.85f));
+    g.setFont (font (small ? textH : 14.0f, ! small));
+    g.drawText (getTextFromValue (getValue()), top, title.isNotEmpty() ? juce::Justification::bottomRight
+                                                                       : juce::Justification::bottomRight);
+
+    // 線
+    g.setColour (hair);
+    g.fillRect (x0, ty - 0.5f, x1 - x0, 1.0f);
+    const float from = bipolar ? (x0 + x1) * 0.5f : x0;
+    g.setColour (tint);
+    g.fillRect (juce::jmin (from, xv), ty - 1.0f, std::abs (xv - from), 2.0f);
+    if (bipolar) { g.setColour (dim); g.fillRect ((x0 + x1) * 0.5f - 0.5f, ty - 3.0f, 1.0f, 6.0f); }
+    const float rad = (small ? 3.5f : 4.5f) + (hot ? 1.0f : 0.0f);
+    g.setColour (paper);
+    g.fillEllipse (xv - rad - 1.5f, ty - rad - 1.5f, (rad + 1.5f) * 2, (rad + 1.5f) * 2);
+    g.setColour (tint);
+    g.fillEllipse (xv - rad, ty - rad, rad * 2, rad * 2);
+}
+
+//==============================================================================
+Segments::Segments (juce::RangedAudioParameter& p, const juce::StringArray& labels, const juce::String& t)
+    : items (labels), title (t),
+      att (p, [this] (float v) { index = juce::jlimit (0, items.size() - 1, (int) std::lround (v)); repaint(); }, nullptr)
+{
+    att.sendInitialUpdate();
+}
+
+juce::Rectangle<float> Segments::cell (int i) const
+{
+    auto r = getLocalBounds().toFloat().withTrimmedTop (20.0f).withHeight (26.0f);
+    const float w = r.getWidth() / (float) items.size();
+    return { r.getX() + w * (float) i, r.getY(), w, r.getHeight() };
+}
+
+void Segments::paint (juce::Graphics& g)
+{
+    g.setColour (dim);
+    g.setFont (font (10.5f, true, 0.12f));
+    g.drawText (title, getLocalBounds().withHeight (16), juce::Justification::bottomLeft);
+    auto all = cell (0).getUnion (cell (items.size() - 1)).reduced (0.5f);
+    g.setColour (hair);
+    g.drawRoundedRectangle (all, 3.0f, 1.0f);
+    for (int i = 0; i < items.size(); ++i)
+    {
+        auto c = cell (i);
+        if (i == index)
+        {
+            g.setColour (ink);
+            g.fillRoundedRectangle (c.reduced (2.0f), 2.0f);
+        }
+        else if (i > 0 && i != index + 1)
+        {
+            g.setColour (hair);
+            g.fillRect (c.getX(), c.getY() + 6.0f, 1.0f, c.getHeight() - 12.0f);
+        }
+        g.setColour (i == index ? paper : ink.withAlpha (0.7f));
+        g.setFont (font (12.5f, i == index));
+        g.drawText (items[i], c, juce::Justification::centred);
+    }
+}
+
+void Segments::mouseDown (const juce::MouseEvent& e)
+{
+    for (int i = 0; i < items.size(); ++i)
+        if (cell (i).contains (e.position)) { att.setValueAsCompleteGesture ((float) i); return; }
 }
 
 //==============================================================================
 ScrapBin::ScrapBin (ScrapQuiltProcessor& p) : proc (p)
 {
     list.setModel (this);
-    list.setRowHeight (28);
+    list.setRowHeight (30);
     list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
-    list.getViewport()->setScrollBarThickness (8);
+    list.getViewport()->setScrollBarThickness (6);
     addAndMakeVisible (list);
     addAndMakeVisible (addButton);
     addAndMakeVisible (clearButton);
     addButton.setTooltip ("Pick sounds or folders to put in the scrap bin");
     clearButton.setTooltip ("Empty the scrap bin");
+    clearButton.getProperties().set ("sq", "plain");
     addButton.onClick = [this] { if (onAdd) onAdd(); };
     clearButton.onClick = [this] { proc.clearPool(); };
 }
@@ -101,40 +199,45 @@ void ScrapBin::refresh()
 
 void ScrapBin::resized()
 {
-    auto r = getLocalBounds().reduced (8);
-    auto top = r.removeFromTop (28);
-    clearButton.setBounds (top.removeFromRight (62));
-    top.removeFromRight (6);
-    addButton.setBounds (top.removeFromRight (62));
-    r.removeFromTop (6);
+    auto r = getLocalBounds();
+    auto top = r.removeFromTop (30);
+    clearButton.setBounds (top.removeFromRight (56).reduced (0, 3));
+    top.removeFromRight (4);
+    addButton.setBounds (top.removeFromRight (60).reduced (0, 3));
+    r.removeFromTop (8);
     list.setBounds (r);
 }
 
 void ScrapBin::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat();
-    g.setColour (panel);
-    g.fillRoundedRectangle (r, 8.0f);
-    g.setColour (dropHot ? accent : line);
-    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, dropHot ? 2.5f : 1.0f);
-    g.setColour (text);
-    g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    g.drawText ("SCRAPS", 12, 8, 80, 28, juce::Justification::centredLeft);
+    if (dropHot)
+    {
+        g.setColour (accent.withAlpha (0.06f));
+        g.fillRoundedRectangle (getLocalBounds().toFloat().withTrimmedTop (36.0f), 4.0f);
+    }
+    g.setColour (ink);
+    g.setFont (font (13.0f, true, 0.12f));
+    g.drawText ("SCRAPS", 0, 0, 80, 30, juce::Justification::centredLeft);
     g.setColour (dim);
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText (juce::String ((int) items.size()) + " / " + juce::String (ScrapQuiltProcessor::maxPool), 78, 8, 60, 28, juce::Justification::centredLeft);
+    g.setFont (font (12.0f));
+    g.drawText (juce::String ((int) items.size()) + " / " + juce::String (ScrapQuiltProcessor::maxPool), 70, 0, 60, 30, juce::Justification::centredLeft);
+    g.setColour (dropHot ? accent : ink);
+    g.fillRect (0.0f, 35.0f, (float) getWidth(), dropHot ? 1.5f : 1.0f);
+
     if (items.empty())
     {
-        auto t = getLocalBounds().reduced (24).withTrimmedTop (60).toFloat();
-        g.setColour (dropHot ? accent : dim);
-        g.setFont (juce::FontOptions (14.0f));
-        g.drawFittedText ("Drag sounds here\nfrom Splice, Finder or Logic.\n\nFolders work too.\n\nThen press ROLL.", t.toNearestInt(), juce::Justification::centredTop, 8);
-        juce::Path box;
-        box.addRoundedRectangle (getLocalBounds().reduced (16).withTrimmedTop (44).toFloat(), 10.0f);
+        auto box = getLocalBounds().withTrimmedTop (52).reduced (0, 4).toFloat();
+        juce::Path p;
+        p.addRoundedRectangle (box, 6.0f);
         juce::Path dashed;
-        const float dash[] = { 6.0f, 5.0f };
-        juce::PathStrokeType (1.5f).createDashedStroke (dashed, box, dash, 2);
+        const float dash[] = { 4.0f, 4.0f };
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, p, dash, 2);
+        g.setColour (dropHot ? accent : hair.darker (0.1f));
         g.fillPath (dashed);
+        g.setColour (dropHot ? accent : dim);
+        g.setFont (font (13.0f));
+        g.drawFittedText ("Drag sounds here\nfrom Splice, Finder or Logic.\nFolders work too.\n\nThen press ROLL.",
+                          box.reduced (16).toNearestInt(), juce::Justification::centred, 8);
     }
 }
 
@@ -143,33 +246,44 @@ void ScrapBin::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool)
     if (! juce::isPositiveAndBelow (row, (int) items.size())) return;
     const auto& it = items[(size_t) row];
     const bool isPlaying = it.path == playing;
-    auto r = juce::Rectangle<float> (0, 1, (float) w, (float) h - 2);
-    g.setColour (isPlaying ? accent.withAlpha (0.25f) : (row % 2 ? panel.brighter (0.04f) : panel.brighter (0.07f)));
-    g.fillRoundedRectangle (r, 4.0f);
-    // 使っている層の色の点
-    float x = 6.0f;
+    if (isPlaying)
+    {
+        g.setColour (ink.withAlpha (0.06f));
+        g.fillRect (0, 0, w, h - 1);
+    }
+    g.setColour (hair.withAlpha (0.7f));
+    g.fillRect (0, h - 1, w, 1);
+
+    // 使っている層の色（小さな四角）
+    float x = 2.0f;
     for (int L = 0; L < sq::maxLayers; ++L)
-        if (it.usedBy & (1 << L)) { g.setColour (patch[L]); g.fillEllipse (x, h * 0.5f - 3.5f, 7, 7); x += 9.0f; }
-    if (x == 6.0f) x = 10.0f; else x += 3.0f;
-    g.setColour (it.state == 2 ? juce::Colour (0xffd9534f) : (it.state == 0 ? dim : text));
-    g.setFont (juce::FontOptions (13.0f));
-    const float right = (float) w - 30.0f;
-    juce::String info = it.state == 0 ? "loading" : (it.state == 2 ? "can't read" : juce::String (it.seconds, it.seconds < 10 ? 1 : 0) + "s");
-    if (it.bassy) info = "BASS  " + info;
-    g.drawText (it.name, (int) x, 0, (int) (right - x - 70), h, juce::Justification::centredLeft, true);
+        if (it.usedBy & (1 << L)) { g.setColour (patch[L]); g.fillRoundedRectangle (x, h * 0.5f - 3.0f, 6.0f, 6.0f, 1.0f); x += 8.0f; }
+    x = juce::jmax (x, 2.0f) + (x > 2.0f ? 4.0f : 0.0f);
+
+    const float right = (float) w - 24.0f;
+    juce::String info = it.state == 0 ? "loading" : (it.state == 2 ? "can't read" : juce::String (it.seconds, it.seconds < 10 ? 1 : 0) + " s");
+    g.setColour (it.state == 2 ? accent : (it.state == 0 ? dim : ink));
+    g.setFont (font (12.5f));
+    g.drawText ((isPlaying ? juce::String::fromUTF8 ("\xe2\x96\xb8 ") : juce::String()) + it.name,
+                (int) x, 0, (int) (right - x - 68), h, juce::Justification::centredLeft, true);
     g.setColour (dim);
-    g.setFont (juce::FontOptions (11.0f));
-    g.drawText (info, (int) right - 72, 0, 70, h, juce::Justification::centredRight);
-    g.setColour (dim.brighter (0.2f));
-    g.setFont (juce::FontOptions (15.0f));
-    g.drawText (juce::String::fromUTF8 ("\xc3\x97"), (int) right, 0, 26, h, juce::Justification::centred);
+    g.setFont (font (10.5f));
+    g.drawText (info, (int) right - 46, 0, 44, h, juce::Justification::centredRight);
+    if (it.bassy)
+    {
+        g.setFont (font (9.5f, true, 0.1f));
+        g.drawText ("BASS", (int) right - 82, 0, 34, h, juce::Justification::centredRight);
+    }
+    g.setColour (dim.withAlpha (0.8f));
+    g.setFont (font (14.0f));
+    g.drawText (juce::String::fromUTF8 ("\xc3\x97"), (int) right, 0, 24, h, juce::Justification::centred);
 }
 
 void ScrapBin::listBoxItemClicked (int row, const juce::MouseEvent& e)
 {
     if (! juce::isPositiveAndBelow (row, (int) items.size())) return;
     const auto path = items[(size_t) row].path;
-    if (e.x > list.getVisibleRowWidth() - 32) proc.removeFromPool (path);
+    if (e.x > list.getVisibleRowWidth() - 28) proc.removeFromPool (path);
     else proc.previewPool (path);
     refresh();
 }
@@ -184,22 +298,27 @@ juce::String ScrapBin::getTooltipForRow (int row)
 void QuiltView::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    g.setColour (panel);
-    g.fillRoundedRectangle (r, 8.0f);
     auto ph = proc.shownPhrase();
     const int n = juce::jmax (1, rows);
-    const float top = 8.0f, rowH = (r.getHeight() - 16.0f) / n;
-    const float gx = (float) stripW + 10.0f, gw = r.getWidth() - gx - 10.0f;
+    const float rowH = r.getHeight() / n;
+    const float gx = (float) stripW + 12.0f, gw = r.getWidth() - gx;
 
+    // 行の区切り（細い線）と、層の色の印
     for (int L = 0; L < n; ++L)
     {
-        auto row = juce::Rectangle<float> (6.0f, top + L * rowH + 1.0f, r.getWidth() - 12.0f, rowH - 2.0f);
-        g.setColour (L % 2 ? bg.brighter (0.03f) : bg.brighter (0.06f));
-        g.fillRoundedRectangle (row, 5.0f);
+        const float y = L * rowH;
+        g.setColour (hair.withAlpha (0.8f));
+        if (L > 0) g.fillRect (0.0f, y, r.getWidth(), 1.0f);
         g.setColour (patch[L]);
-        g.fillRoundedRectangle (row.withWidth (4.0f), 2.0f);
+        g.fillRect (0.0f, y + 12.0f, 2.0f, juce::jmin (16.0f, rowH - 24.0f));
     }
-    if (ph == nullptr || ph->ticks <= 0) return;
+    if (ph == nullptr || ph->ticks <= 0 || ph->events.empty())
+    {
+        g.setColour (dim);
+        g.setFont (font (13.0f));
+        g.drawText ("Drop sounds on the left, then press ROLL", juce::Rectangle<float> (gx, 0, gw, r.getHeight()), juce::Justification::centred);
+        if (ph == nullptr || ph->ticks <= 0) return;
+    }
 
     // 拍・小節の線
     const int steps = ph->steps();
@@ -207,35 +326,42 @@ void QuiltView::paint (juce::Graphics& g)
     {
         const float x = gx + gw * (float) s / (float) steps;
         const bool bar = s % (ph->stepsPerBeat * 4) == 0, beat = s % ph->stepsPerBeat == 0;
-        g.setColour (bar ? line.brighter (0.5f) : (beat ? line.brighter (0.15f) : line.withAlpha (0.5f)));
-        g.drawVerticalLine ((int) x, top, top + n * rowH);
+        if (! bar && ! beat && gw / steps < 9.0f) continue;
+        g.setColour (bar ? dim.withAlpha (0.55f) : (beat ? hair : hair.withAlpha (0.4f)));
+        g.fillRect (x - 0.5f, 0.0f, 1.0f, n * rowH);
+        if (bar && s < steps)
+        {
+            g.setFont (font (9.5f));
+            g.setColour (dim);
+            g.drawText (juce::String (s / (ph->stepsPerBeat * 4) + 1), (int) x + 4, 2, 20, 12, juce::Justification::centredLeft);
+        }
     }
 
-    // 片（布の切れ端）
+    // 片（布の切れ端）: 平らに塗る。逆再生は斜線、繰り返しは薄く
     for (const auto& e : ph->events)
     {
         if (e.layer >= n) continue;
         const float x0 = gx + gw * (float) e.tick / (float) ph->ticks;
-        const float w = juce::jmax (2.0f, gw * (float) e.lenTicks / (float) ph->ticks - 1.5f);
-        const float rh = rowH - 10.0f;
-        const float h = juce::jmax (6.0f, rh * 0.62f);
-        const float cy = top + e.layer * rowH + rowH * 0.5f - juce::jlimit (-1.0f, 1.0f, e.semis / 12.0f) * (rh - h) * 0.5f;
-        auto b = juce::Rectangle<float> (x0, cy - h * 0.5f, w, h);
-        auto c = patch[e.layer].withAlpha (e.repeat ? 0.55f : 0.95f);
+        const float w = juce::jmax (2.0f, gw * (float) e.lenTicks / (float) ph->ticks - 2.0f);
+        const float rh = rowH - 16.0f;
+        const float h = juce::jlimit (5.0f, 22.0f, rh * 0.38f);
+        const float cy = e.layer * rowH + rowH * 0.5f - juce::jlimit (-1.0f, 1.0f, e.semis / 12.0f) * (rh - h) * 0.5f;
+        auto b = juce::Rectangle<float> (x0 + 1.0f, cy - h * 0.5f, w, h);
+        const auto c = patch[e.layer];
         if (e.reverse)
-            g.setGradientFill (juce::ColourGradient (c.withAlpha (0.25f), b.getX(), 0, c, b.getRight(), 0, false));
-        else
-            g.setGradientFill (juce::ColourGradient (c, b.getX(), 0, c.withAlpha (0.45f), b.getRight(), 0, false));
-        g.fillRoundedRectangle (b, 3.0f);
-        if (w > 8 && h > 8)
         {
-            juce::Path st;
-            st.addRoundedRectangle (b.reduced (2.0f), 2.0f);
-            juce::Path d;
-            const float dash[] = { 2.0f, 2.0f };
-            juce::PathStrokeType (0.8f).createDashedStroke (d, st, dash, 2);
-            g.setColour (bg.withAlpha (0.45f));
-            g.fillPath (d);
+            g.setColour (c.withAlpha (0.18f));
+            g.fillRoundedRectangle (b, 2.0f);
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (b.toNearestInt());
+            g.setColour (c);
+            for (float hx = b.getX() - b.getHeight(); hx < b.getRight(); hx += 4.0f)
+                g.drawLine (hx, b.getBottom(), hx + b.getHeight(), b.getY(), 1.0f);
+        }
+        else
+        {
+            g.setColour (c.withAlpha (e.repeat ? 0.5f : 1.0f));
+            g.fillRoundedRectangle (b, 2.0f);
         }
     }
 
@@ -243,29 +369,37 @@ void QuiltView::paint (juce::Graphics& g)
     if (beat >= 0.0)
     {
         const float x = gx + gw * (float) (beat / ph->beats());
-        g.setColour (text);
-        g.fillRect (x - 1.0f, top, 2.0f, n * rowH);
+        g.setColour (accent);
+        g.fillRect (x - 0.75f, 0.0f, 1.5f, n * rowH);
     }
 }
 
 //==============================================================================
 void DragTile::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat().reduced (1.0f);
-    g.setColour (enabled ? accent.withAlpha (0.18f) : panel);
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (enabled ? accent : line);
-    g.drawRoundedRectangle (r, 6.0f, 1.5f);
-    g.setColour (enabled ? text : dim);
-    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-    g.drawText (title, r.withTrimmedBottom (r.getHeight() * 0.45f), juce::Justification::centredBottom);
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    const bool hot = enabled && isMouseOver();
+    if (hot) { g.setColour (ink.withAlpha (0.05f)); g.fillRoundedRectangle (r, 3.0f); }
+    juce::Path p;
+    p.addRoundedRectangle (r, 3.0f);
+    juce::Path dashed;
+    const float dash[] = { 3.0f, 3.0f };
+    juce::PathStrokeType (1.0f).createDashedStroke (dashed, p, dash, 2);
+    g.setColour (enabled ? ink.withAlpha (0.6f) : hair);
+    g.fillPath (dashed);
+    g.setColour (enabled ? ink : dim);
+    g.setFont (font (12.5f, true, 0.06f));
+    g.drawText (title, r.withTrimmedBottom (r.getHeight() * 0.5f).withTrimmedTop (2.0f), juce::Justification::centredBottom);
     g.setColour (dim);
-    g.setFont (juce::FontOptions (11.0f));
-    g.drawText (sub, r.withTrimmedTop (r.getHeight() * 0.55f), juce::Justification::centredTop);
+    g.setFont (font (10.5f));
+    g.drawText (sub, r.withTrimmedTop (r.getHeight() * 0.52f), juce::Justification::centredTop);
 }
 
 //==============================================================================
-ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p) : AudioProcessorEditor (&p), processor (p)
+ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p)
+    : AudioProcessorEditor (&p), processor (p),
+      barsSeg (*p.apvts.getParameter ("bars"), { "1", "2", "4" }, "BARS"),
+      gridSeg (*p.apvts.getParameter ("grid"), { "1/8", "1/16" }, "GRID")
 {
     setLookAndFeel (&look);
 
@@ -276,41 +410,40 @@ ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p) : AudioProcessorEdit
     for (int L = 0; L < sq::maxLayers; ++L)
     {
         auto& s = strips[L];
-        s.name.setFont (juce::FontOptions (12.5f));
-        s.name.setColour (juce::Label::textColourId, text);
-        s.name.setMinimumHorizontalScale (0.6f);
+        s.name.setFont (font (12.5f, true));
+        s.name.setColour (juce::Label::textColourId, ink);
+        s.name.setMinimumHorizontalScale (0.7f);
+        s.name.setBorderSize ({ 0, 0, 0, 0 });
+        for (auto* b : { &s.hold, &s.reroll, &s.mute }) b->getProperties().set ("sq", "plain");
         s.hold.setClickingTogglesState (true);
-        s.hold.setColour (juce::TextButton::buttonOnColourId, patch[L]);
+        s.hold.setColour (juce::TextButton::buttonOnColourId, ink);
         s.hold.setTooltip ("HOLD: keep this layer when you press ROLL");
         s.hold.onClick = [this, L] { processor.setHold (L, strips[L].hold.getToggleState()); };
         s.reroll.setTooltip ("Roll only this layer");
         s.reroll.onClick = [this, L] { processor.rollLayer (L); };
         s.mute.setClickingTogglesState (true);
-        s.mute.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffd9534f));
+        s.mute.setColour (juce::TextButton::buttonOnColourId, accent);
         s.mute.setTooltip ("Mute this layer");
         s.muteAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "mute" + juce::String (L + 1), s.mute);
-        s.vol.setSliderStyle (juce::Slider::LinearBar);
-        s.vol.setColour (juce::Slider::trackColourId, patch[L].withAlpha (0.5f));
-        s.vol.setColour (juce::Slider::backgroundColourId, bg);
-        s.vol.setTextBoxIsEditable (false);
+        s.vol.small = true;
+        s.vol.tint = patch[L].darker (0.15f);
         s.vol.setTooltip ("Layer volume (double-click: 0 dB)");
-        s.volAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "vol" + juce::String (L + 1), s.vol);
+        s.vol.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "vol" + juce::String (L + 1), s.vol);
         s.vol.setDoubleClickReturnValue (true, 0.0);
         for (juce::Component* c : { (juce::Component*) &s.name, (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.mute, (juce::Component*) &s.vol })
             addChildComponent (c);
     }
 
-    rollButton.setColour (juce::TextButton::buttonColourId, accent);
-    rollButton.setColour (juce::TextButton::textColourOffId, bg);
+    rollButton.getProperties().set ("sq", "solid");
+    rollButton.setColour (juce::TextButton::textColourOffId, paper);
     rollButton.setTooltip ("Pull new scraps and cut a new quilt (layers on HOLD stay). MIDI: C1");
     rollButton.onClick = [this] { processor.roll(); };
     addAndMakeVisible (rollButton);
+    for (auto* b : { &backButton, &fwdButton }) { b->getProperties().set ("sq", "plain"); addAndMakeVisible (b); }
     backButton.setTooltip ("Back to the previous roll");
     fwdButton.setTooltip ("Forward again");
     backButton.onClick = [this] { processor.back(); };
     fwdButton.onClick = [this] { processor.forward(); };
-    addAndMakeVisible (backButton);
-    addAndMakeVisible (fwdButton);
     for (int i = 0; i < ScrapQuiltProcessor::numKeeps; ++i)
     {
         auto& b = keepButtons[i];
@@ -343,32 +476,18 @@ ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p) : AudioProcessorEdit
     };
     addAndMakeVisible (dragTile);
 
-    setupKnob (density, "density", "DENSITY", patch[0], "How many scraps play", true);
-    setupKnob (chop, "chop", "CHOP", patch[1], "Left: long pieces   Right: short chops", true);
-    setupKnob (pitch, "pitch", "PITCH", patch[2], "How often pieces jump in pitch (octaves, fifths ...)", true);
-    setupKnob (chaos, "chaos", "CHAOS", patch[3], "Reverse, stutter and pieces taken from random places", true);
-    setupKnob (count, "count", "LAYERS", dim.brighter (0.3f), "How many layers (sounds) play at once", false);
-    setupKnob (transpose, "transpose", "TRANSPOSE", dim.brighter (0.3f), "Move everything up or down in semitones", false);
-    setupKnob (level, "level", "LEVEL", dim.brighter (0.3f), "Output level", false);
-    transpose.slider.getProperties().set ("bipolar", true);
-
-    barsBox.addItemList ({ "1 BAR", "2 BARS", "4 BARS" }, 1);
-    gridBox.addItemList ({ "1/8", "1/16" }, 1);
-    barsAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "bars", barsBox);
-    gridAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "grid", gridBox);
-    barsBox.setTooltip ("Length of the quilt (follows Logic's tempo)");
-    gridBox.setTooltip ("The grid the scraps snap to");
-    for (auto* l : { &barsLabel, &gridLabel })
-    {
-        l->setFont (juce::FontOptions (11.5f, juce::Font::bold));
-        l->setColour (juce::Label::textColourId, dim);
-        l->setJustificationType (juce::Justification::centred);
-        addAndMakeVisible (l);
-    }
-    barsLabel.setText ("LENGTH", juce::dontSendNotification);
-    gridLabel.setText ("GRID", juce::dontSendNotification);
-    addAndMakeVisible (barsBox);
-    addAndMakeVisible (gridBox);
+    setupKnob (density, "density", "DENSITY", "How many scraps play", false);
+    setupKnob (chop, "chop", "CHOP", "Left: long pieces   Right: short chops", false);
+    setupKnob (pitch, "pitch", "PITCH", "How often pieces jump in pitch (octaves, fifths ...)", false);
+    setupKnob (chaos, "chaos", "CHAOS", "Reverse, stutter and pieces taken from random places", false);
+    setupKnob (count, "count", "LAYERS", "How many layers (sounds) play at once", true);
+    setupKnob (transpose, "transpose", "TRANSPOSE", "Move everything up or down in semitones", true);
+    setupKnob (level, "level", "LEVEL", "Output level", true);
+    transpose.bipolar = true;
+    barsSeg.setTooltip ("Length of the quilt in bars (follows Logic's tempo)");
+    gridSeg.setTooltip ("The grid the scraps snap to");
+    addAndMakeVisible (barsSeg);
+    addAndMakeVisible (gridSeg);
 
     addAndMakeVisible (linkBar);
     addAndMakeVisible (presetBar);
@@ -384,19 +503,16 @@ ScrapQuiltEditor::~ScrapQuiltEditor()
     setLookAndFeel (nullptr);
 }
 
-void ScrapQuiltEditor::setupKnob (Knob& k, const char* id, const char* name, juce::Colour c, const juce::String& tip, bool big)
+void ScrapQuiltEditor::setupKnob (LineSlider& k, const char* id, const char* name, const juce::String& tip, bool small)
 {
-    k.slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 18);
-    k.slider.setColour (juce::Slider::rotarySliderFillColourId, c);
-    k.slider.setTooltip (tip);
-    k.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, id, k.slider);
-    k.label.setText (name, juce::dontSendNotification);
-    k.label.setFont (juce::FontOptions (big ? 13.5f : 11.5f, juce::Font::bold));
-    k.label.setColour (juce::Label::textColourId, big ? c : dim);
-    k.label.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (k.slider);
-    addAndMakeVisible (k.label);
+    k.title = name;
+    k.small = small;
+    k.tint = ink;
+    k.setTooltip (tip);
+    k.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, id, k);
+    if (auto* prm = processor.apvts.getParameter (id))
+        k.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
+    addAndMakeVisible (k);
 }
 
 void ScrapQuiltEditor::openChooser()
@@ -424,11 +540,7 @@ void ScrapQuiltEditor::filesDropped (const juce::StringArray& files, int, int)
 void ScrapQuiltEditor::updateKeeps()
 {
     for (int i = 0; i < ScrapQuiltProcessor::numKeeps; ++i)
-    {
-        const bool used = processor.keepUsed (i);
-        keepButtons[i].setColour (juce::TextButton::buttonColourId, used ? patch[(i * 2) % sq::maxLayers].withAlpha (0.85f) : panel.brighter (0.08f));
-        keepButtons[i].setColour (juce::TextButton::textColourOffId, used ? bg : dim);
-    }
+        keepButtons[i].setToggleState (processor.keepUsed (i), juce::dontSendNotification);
 }
 
 void ScrapQuiltEditor::timerCallback()
@@ -444,7 +556,8 @@ void ScrapQuiltEditor::timerCallback()
         {
             auto& s = strips[L];
             const auto nm = processor.layerName (L);
-            s.name.setText (juce::String (L + 1) + "  " + (nm.isEmpty() ? juce::String ("(empty)") : nm), juce::dontSendNotification);
+            s.name.setText (nm.isEmpty() ? juce::String ("(empty)") : nm, juce::dontSendNotification);
+            s.name.setColour (juce::Label::textColourId, nm.isEmpty() ? dim : ink);
             s.hold.setToggleState (processor.hold (L), juce::dontSendNotification);
             for (juce::Component* c : { (juce::Component*) &s.name, (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.mute, (juce::Component*) &s.vol })
                 c->setVisible (L < cnt);
@@ -465,107 +578,110 @@ void ScrapQuiltEditor::timerCallback()
     if (statusTicks > 0 && --statusTicks == 0) status = {};
     if (auditionButton.getToggleState() != processor.audition.load()) auditionButton.setToggleState (processor.audition.load(), juce::dontSendNotification);
     quilt.repaint();
-    repaint (0, 0, 230, 70);
+    repaint (0, 0, 250, headerH);
 }
 
 void ScrapQuiltEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (bg);
-    g.setColour (text);
-    g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    g.drawText ("SCRAP QUILT", 16, 8, 210, 30, juce::Justification::centredLeft);
-    // 布の継ぎ目ふうの点線
-    for (int i = 0; i < 8; ++i)
+    g.fillAll (paper);
+
+    // 名前（布の継ぎ目の小さな印つき）
+    g.setColour (ink);
+    g.setFont (font (20.0f, true, 0.02f));
+    g.drawText ("Scrap Quilt", 24, 12, 200, 26, juce::Justification::centredLeft);
+    for (int i = 0; i < 4; ++i)
     {
-        g.setColour (patch[i]);
-        g.fillRect (16 + i * 24, 40, 20, 3);
+        g.setColour (patch[i * 2]);
+        g.fillRect (24 + i * 9, 41, 7, 2);
     }
     g.setColour (status.isNotEmpty() ? accent : dim);
-    g.setFont (juce::FontOptions (11.5f));
-    g.drawText (status.isNotEmpty() ? status : juce::String ("random scraps, sewn to your tempo"), 16, 46, 600, 18, juce::Justification::centredLeft, true);
+    g.setFont (font (11.0f));
+    g.drawText (status.isNotEmpty() ? status : juce::String ("random scraps, sewn to your tempo"), 64, 34, 400, 16, juce::Justification::centredLeft, true);
 
     g.setColour (dim);
-    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    g.setFont (font (10.5f, true, 0.12f));
     auto kb = keepButtons[0].getBounds();
-    g.drawText ("KEEP", kb.getX() - 44, kb.getY(), 40, kb.getHeight(), juce::Justification::centredRight);
+    g.drawText ("KEEP", kb.getX() - 46, kb.getY(), 40, kb.getHeight(), juce::Justification::centredRight);
 
-    g.setColour (panel);
-    g.fillRoundedRectangle (knobArea.toFloat(), 8.0f);
-    g.setColour (line);
-    g.drawHorizontalLine (getHeight() - footerH, 0.0f, (float) getWidth());
+    // 細い区切り線
+    g.setColour (hair);
+    g.fillRect (0, headerH, getWidth(), 1);
+    g.fillRect (dividerX, headerH + 16, 1, getHeight() - footerH - headerH - 32);
+    g.fillRect (controlsArea.getX(), controlsArea.getY() - 16, controlsArea.getWidth(), 1);
+    g.fillRect (0, getHeight() - footerH, getWidth(), 1);
 }
 
 void ScrapQuiltEditor::resized()
 {
     // 上の帯
-    auto top = juce::Rectangle<int> (240, 12, getWidth() - 250, 44);
-    rollButton.setBounds (top.removeFromLeft (120));
+    auto top = juce::Rectangle<int> (260, 14, getWidth() - 260 - 24, 36);
+    rollButton.setBounds (top.removeFromLeft (108));
     top.removeFromLeft (8);
-    backButton.setBounds (top.removeFromLeft (36).reduced (0, 4));
-    top.removeFromLeft (4);
-    fwdButton.setBounds (top.removeFromLeft (36).reduced (0, 4));
-    top.removeFromLeft (56);
-    for (auto& b : keepButtons) { b.setBounds (top.removeFromLeft (38).reduced (0, 4)); top.removeFromLeft (4); }
-    dragTile.setBounds (top.removeFromRight (190));
+    backButton.setBounds (top.removeFromLeft (30));
+    fwdButton.setBounds (top.removeFromLeft (30));
+    top.removeFromLeft (64);
+    for (auto& b : keepButtons) { b.setBounds (top.removeFromLeft (32).reduced (0, 3)); top.removeFromLeft (4); }
+    dragTile.setBounds (top.removeFromRight (176));
     top.removeFromRight (10);
-    auditionButton.setBounds (top.removeFromRight (160).reduced (0, 6));
+    auditionButton.setBounds (top.removeFromRight (156).reduced (0, 3));
 
-    const int bodyTop = 70, bodyBottom = getHeight() - footerH - 10;
-    bin.setBounds (10, bodyTop, 290, bodyBottom - bodyTop);
-    const int qx = 310, qw = getWidth() - qx - 10;
-    knobArea = { qx, bodyBottom - 170, qw, 170 };
-    quilt.setBounds (qx, bodyTop, qw, knobArea.getY() - 10 - bodyTop);
+    const int bodyTop = headerH + 16, bodyBottom = getHeight() - footerH - 16;
+    bin.setBounds (24, bodyTop, 268, bodyBottom - bodyTop);
+    dividerX = 308;
+    const int qx = 324, qw = getWidth() - qx - 24;
+    controlsArea = { qx, bodyBottom - 128, qw, 128 };
+    quilt.setBounds (qx, bodyTop, qw, controlsArea.getY() - 32 - bodyTop);
 
     // 層ごとの行
     const int n = juce::jmax (1, quilt.rows);
-    const float rowH = (quilt.getHeight() - 16.0f) / n;
+    const float rowH = quilt.getHeight() / (float) n;
     for (int L = 0; L < sq::maxLayers; ++L)
     {
         auto& s = strips[L];
-        auto row = juce::Rectangle<int> (qx + 14, bodyTop + 8 + (int) (L * rowH), quilt.stripW - 10, (int) rowH).reduced (0, 3);
+        auto row = juce::Rectangle<int> (qx + 12, bodyTop + (int) (L * rowH), quilt.stripW - 12, (int) rowH).reduced (0, 6);
         if (row.getHeight() >= 46)
         {
-            auto upper = row.removeFromTop (row.getHeight() / 2);
-            s.name.setBounds (upper);
-            auto lower = row.withSizeKeepingCentre (row.getWidth(), juce::jmin (24, row.getHeight()));
-            s.hold.setBounds (lower.removeFromLeft (48)); lower.removeFromLeft (4);
-            s.reroll.setBounds (lower.removeFromLeft (28)); lower.removeFromLeft (4);
-            s.mute.setBounds (lower.removeFromLeft (26)); lower.removeFromLeft (6);
+            s.name.setBounds (row.removeFromTop (20));
+            auto lower = row.removeFromBottom (24);
+            s.hold.setBounds (lower.removeFromLeft (44)); lower.removeFromLeft (2);
+            s.reroll.setBounds (lower.removeFromLeft (26)); lower.removeFromLeft (2);
+            s.mute.setBounds (lower.removeFromLeft (24)); lower.removeFromLeft (10);
             s.vol.setBounds (lower);
         }
         else
         {
             auto line1 = row.withSizeKeepingCentre (row.getWidth(), juce::jmin (24, row.getHeight()));
-            s.vol.setBounds (line1.removeFromRight (56)); line1.removeFromRight (4);
-            s.mute.setBounds (line1.removeFromRight (24)); line1.removeFromRight (3);
-            s.reroll.setBounds (line1.removeFromRight (26)); line1.removeFromRight (3);
-            s.hold.setBounds (line1.removeFromRight (44)); line1.removeFromRight (4);
+            s.vol.setBounds (line1.removeFromRight (64)); line1.removeFromRight (4);
+            s.mute.setBounds (line1.removeFromRight (22));
+            s.reroll.setBounds (line1.removeFromRight (24));
+            s.hold.setBounds (line1.removeFromRight (40)); line1.removeFromRight (4);
             s.name.setBounds (line1);
         }
     }
 
-    // つまみ
-    auto k = knobArea.reduced (12, 10);
-    auto place = [] (Knob& kn, juce::Rectangle<int> r)
-    {
-        kn.label.setBounds (r.removeFromTop (18));
-        kn.slider.setBounds (r);
-    };
-    // 右端の LENGTH・GRID の箱の幅を先に取ってから、残りをつまみで分ける（はみ出さないように）
-    auto boxes = k.removeFromRight (92).withSizeKeepingCentre (92, 112);
-    k.removeFromRight (6);
-    for (auto* kn : { &density, &chop, &pitch, &chaos }) { place (*kn, k.removeFromLeft (106)); k.removeFromLeft (4); }
-    k.removeFromLeft (10);
-    auto small = k.reduced (0, 18);
-    const int sw = juce::jmin (84, (small.getWidth() - 8) / 3);
-    for (auto* kn : { &count, &transpose, &level }) { place (*kn, small.removeFromLeft (sw)); small.removeFromLeft (4); }
-    barsLabel.setBounds (boxes.removeFromTop (18));
-    barsBox.setBounds (boxes.removeFromTop (28));
-    boxes.removeFromTop (12);
-    gridLabel.setBounds (boxes.removeFromTop (18));
-    gridBox.setBounds (boxes.removeFromTop (28));
+    // つまみ: 大きい 4 本を 2 列、小さい 3 本を 1 列、切り替えを 1 列
+    auto c = controlsArea;
+    const int gap = 28;
+    const int segW = 120, smallW = 170;
+    const int bigW = (c.getWidth() - segW - smallW - gap * 3) / 2;
+    auto colA = c.removeFromLeft (bigW); c.removeFromLeft (gap);
+    auto colB = c.removeFromLeft (bigW); c.removeFromLeft (gap);
+    auto colC = c.removeFromLeft (smallW); c.removeFromLeft (gap);
+    auto colD = c;
+    const int bigH = 50;
+    density.setBounds (colA.removeFromTop (bigH)); colA.removeFromTop (c.getHeight() - bigH * 2);
+    chop.setBounds (colA.removeFromTop (bigH));
+    pitch.setBounds (colB.removeFromTop (bigH)); colB.removeFromTop (c.getHeight() - bigH * 2);
+    chaos.setBounds (colB.removeFromTop (bigH));
+    const int smH = 38, smGap = (colC.getHeight() - smH * 3) / 2;
+    count.setBounds (colC.removeFromTop (smH)); colC.removeFromTop (smGap);
+    transpose.setBounds (colC.removeFromTop (smH)); colC.removeFromTop (smGap);
+    level.setBounds (colC.removeFromTop (smH));
+    barsSeg.setBounds (colD.removeFromTop (50));
+    colD.removeFromTop (colD.getHeight() - 50);
+    gridSeg.setBounds (colD);
 
-    auto f = getLocalBounds().removeFromBottom (footerH).reduced (8, 5);
+    auto f = getLocalBounds().removeFromBottom (footerH).reduced (16, 5);
     presetBar.setBounds (f.removeFromRight (presetBar.preferredWidth()).withSizeKeepingCentre (presetBar.preferredWidth(), myp::PresetBar::height));
     f.removeFromRight (6);
     linkBar.setBounds (f.withSizeKeepingCentre (f.getWidth(), plink::LinkBar::height));
