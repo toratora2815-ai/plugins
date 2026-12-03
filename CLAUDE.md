@@ -175,7 +175,7 @@
   0.2.0 でマルチアウト（7 出口 1 Main / 2 Kick / 3 Snare / 4 Room / 5 Toms / 6 Hi-Hat / 7 Cymbals、並びは固定。部品の出口にはその部品の全マイク＋EDM の層、
   ROOM は全部の部品のルームをまとめて、スイッチは曲の配線なのでプリセットで変えない。本人「マルチアウト作って」）。Plugin Link は LINK 欄だけ（Kind 27 は未登録）。試作・テストは tools/render.cpp・tools/test_inspect.cpp（DSP 検査係）
 
-- Scrap Quilt（ScrapQuilt）1.0.0 … 素材入れ（Splice などからドラッグ&ドロップ、× で出す、最大 48 個・頭 20 秒）の音を ROLL でランダムに 1〜8 層へ割り当て、
+- Scrap Quilt（ScrapQuilt）1.0.1 … 素材入れ（Splice などからドラッグ&ドロップ、× で出す、最大 48 個・頭 20 秒）の音を ROLL でランダムに 1〜8 層へ割り当て、
   Logic のテンポに合わせて切って並べる AU 音源（aumu Sqlt。2026-12-03 本人「意図しない音を作りたい」、参考 phrz・Masscut → ミックスエンジニア係「形を変えれば価値あり」→ 絞った形で）。
   DENSITY / CHOP / PITCH / CHAOS（逆再生・繰り返し）、LAYERS、LENGTH 1/2/4 小節、GRID、層ごとの HOLD・↻・M・音量、履歴、KEEP 4、DRAG WAV、MIDI C1 = ROLL。
   キー検出・ゲート・ディレイ・マルチアウトは入れていない（ゲートは My Tremolo に RANDOM PATTERN を足す案、未着手）。Plugin Link は LINK 欄だけ（Kind 28 は未登録）。テストは tools/render.cpp

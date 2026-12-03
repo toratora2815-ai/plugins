@@ -551,12 +551,14 @@ void ScrapQuiltEditor::resized()
         kn.label.setBounds (r.removeFromTop (18));
         kn.slider.setBounds (r);
     };
-    for (auto* kn : { &density, &chop, &pitch, &chaos }) { place (*kn, k.removeFromLeft (112)); k.removeFromLeft (4); }
-    k.removeFromLeft (16);
+    // 右端の LENGTH・GRID の箱の幅を先に取ってから、残りをつまみで分ける（はみ出さないように）
+    auto boxes = k.removeFromRight (92).withSizeKeepingCentre (92, 112);
+    k.removeFromRight (6);
+    for (auto* kn : { &density, &chop, &pitch, &chaos }) { place (*kn, k.removeFromLeft (106)); k.removeFromLeft (4); }
+    k.removeFromLeft (10);
     auto small = k.reduced (0, 18);
-    for (auto* kn : { &count, &transpose, &level }) { place (*kn, small.removeFromLeft (84)); small.removeFromLeft (4); }
-    small.removeFromLeft (8);
-    auto boxes = small.removeFromLeft (100).withSizeKeepingCentre (100, 112);
+    const int sw = juce::jmin (84, (small.getWidth() - 8) / 3);
+    for (auto* kn : { &count, &transpose, &level }) { place (*kn, small.removeFromLeft (sw)); small.removeFromLeft (4); }
     barsLabel.setBounds (boxes.removeFromTop (18));
     barsBox.setBounds (boxes.removeFromTop (28));
     boxes.removeFromTop (12);
