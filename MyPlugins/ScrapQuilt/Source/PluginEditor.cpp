@@ -470,7 +470,7 @@ ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p)
     {
         auto f = processor.exportWav();
         if (! f.existsAsFile()) { status = "Nothing to drag yet"; statusTicks = 90; return; }
-        status = "Dragging " + f.getFileName() + "  (saved in Music / Scrap Quilt)";
+        status = "Dragging " + f.getFileName() + "  (saved in Music / New Phrase)";
         statusTicks = 150;
         juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, &dragTile);
     };
@@ -588,7 +588,7 @@ void ScrapQuiltEditor::paint (juce::Graphics& g)
     // 名前（布の継ぎ目の小さな印つき）
     g.setColour (ink);
     g.setFont (font (20.0f, true, 0.02f));
-    g.drawText ("Scrap Quilt", 24, 12, 200, 26, juce::Justification::centredLeft);
+    g.drawText ("New Phrase", 24, 12, 200, 26, juce::Justification::centredLeft);
     for (int i = 0; i < 4; ++i)
     {
         g.setColour (patch[i * 2]);

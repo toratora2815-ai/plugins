@@ -83,7 +83,7 @@ public:
     std::atomic<bool> audition { false };                  // 止まっている間も自分の時計で鳴らす
     juce::String takeMessage();
 
-    //== 書き出し（~/Music/Scrap Quilt）==
+    //== 書き出し（~/Music/New Phrase）==
     juce::File exportWav();
 
     static const juce::StringArray& structIds();           // 変えるとフレーズを作り直す

@@ -13,7 +13,7 @@ namespace
 //==============================================================================
 ScrapQuiltProcessor::ScrapQuiltProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      juce::Thread ("Scrap Quilt worker"),
+      juce::Thread ("New Phrase worker"),
       apvts (*this, nullptr, "PARAMS", createLayout())
 {
     for (int i = 0; i < sq::maxLayers; ++i)
@@ -732,7 +732,7 @@ juce::File ScrapQuiltProcessor::exportWav()
         done += m;
     }
 
-    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Scrap Quilt");
+    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("New Phrase");
     folder.createDirectory();
     auto f = folder.getChildFile ("Quilt " + juce::String (ph->bars) + (ph->bars == 1 ? " bar " : " bars ")
                                   + juce::String (bpm, bpm == std::floor (bpm) ? 0 : 2) + " bpm.wav").getNonexistentSibling();
