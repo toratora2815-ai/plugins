@@ -64,33 +64,31 @@ private:
     std::unique_ptr<juce::ParameterAttachment> att;
 };
 
-// 左の素材入れ（ドロップ・試聴・✕ で外す）
-class ScrapBin : public juce::Component, private juce::ListBoxModel
+// 層の素材の名前: クリック = その素材だけ試聴 / つかんでプラグインの外へ放す = 外す（1.5.0）
+class LayerName : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit ScrapBin (ScrapQuiltProcessor& p);
-    void refresh();
+    juce::String text, info;
+    bool empty = true, previewing = false, bassy = false;
+    std::function<void()> onClick;
+    std::function<void (bool outside)> onDragOut;   // 放したとき（外なら true）
+    std::function<void (bool outside)> onDragging;
     void paint (juce::Graphics&) override;
-    void resized() override;
-    bool dropHot = false;
-    std::function<void()> onAdd;
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown (const juce::MouseEvent&) override { dragged = false; }
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent& e) override;
 private:
-    int getNumRows() override { return (int) items.size(); }
-    void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;
-    void listBoxItemClicked (int row, const juce::MouseEvent&) override;
-    juce::String getTooltipForRow (int row) override;
-    ScrapQuiltProcessor& proc;
-    juce::ListBox list;
-    juce::TextButton addButton { "+ ADD" }, clearButton { "CLEAR" };
-    std::vector<ScrapQuiltProcessor::PoolItem> items;
-    juce::String playing;
+    bool outsideAt (const juce::MouseEvent& e) const;
+    bool dragged = false;
 };
 
 // 層ごとの行の左（名前・HOLD・引き直し・ミュート・音量）
 struct LayerStrip
 {
-    juce::Label name;
-    juce::TextButton hold { "HOLD" }, reroll { juce::String::fromUTF8 ("\xe2\x86\xbb") }, mute { "M" };
+    LayerName name;
+    juce::TextButton hold { "HOLD" }, reroll { juce::String::fromUTF8 ("\xe2\x86\xbb") }, solo { "S" }, mute { "M" }, remove { juce::String::fromUTF8 ("\xc3\x97") };
     LineSlider vol;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> muteAtt;
 };
@@ -110,7 +108,9 @@ public:
     void mouseMagnify (const juce::MouseEvent&, float scale) override;
     void resized() override;
     int rows = 4;
-    int stripW = 160;   // 1.4.0: 236 → 160（本人「層の左の欄は細く」）
+    int stripW = 180;   // 1.4.0: 236 → 160（本人「層の左の欄は細く」）、1.5.0: S・× が増えたので 180
+    int dropRow = -2;   // ファイルを持ってきている: -2 なし / -1 層の外（足すだけ）/ 0〜 その層へ
+    int rowAt (juce::Point<int> pInQuilt) const;
     // 1.4.0: 横スクロール＋ズーム（VIEW の代わり）。zoom 1 = 全部、start = 見えている頭（フレーズの割合 0〜1）
     double zoom = 1.0, start = 0.0;
     double maxZoom() const;
@@ -179,8 +179,9 @@ public:
     void resized() override;
 
     bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
-    void fileDragEnter (const juce::StringArray&, int, int) override { bin.dropHot = true; bin.repaint(); }
-    void fileDragExit (const juce::StringArray&) override { bin.dropHot = false; bin.repaint(); }
+    void fileDragEnter (const juce::StringArray& f, int x, int y) override { fileDragMove (f, x, y); }
+    void fileDragMove (const juce::StringArray&, int x, int y) override;
+    void fileDragExit (const juce::StringArray&) override { quilt.dropRow = -2; quilt.repaint(); }
     void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
@@ -193,13 +194,14 @@ private:
     QuiltLook look;
     juce::TooltipWindow tips { this, 500 };
 
-    ScrapBin bin { processor };
     QuiltView quilt { processor };
     LayerStrip strips[sq::maxLayers];
 
     juce::TextButton rollButton { "ROLL" }, backButton { juce::String::fromUTF8 ("\xe2\x97\x80") }, fwdButton { juce::String::fromUTF8 ("\xe2\x96\xb6") };
     juce::TextButton keepButtons[ScrapQuiltProcessor::numKeeps];
     juce::TextButton auditionButton { "PLAY WHILE STOPPED" };
+    juce::TextButton addButton { "+ ADD" }, clearButton { "CLEAR" };
+    juce::Rectangle<int> scrapsLabel;
     juce::TextButton newTakeButton { "NEW TAKE" };
     juce::TextButton zoomOutButton { juce::String::fromUTF8 ("\xe2\x88\x92") }, zoomInButton { "+" }, zoomAllButton { "ALL" };
     TakeStrip takeStrip { processor };
@@ -215,9 +217,8 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> controlsArea;
-    int dividerX = 0;
     int seenVersion = -1, seenCount = -1;
-    juce::String status;
+    juce::String status, seenPreview;
     int statusTicks = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScrapQuiltEditor)

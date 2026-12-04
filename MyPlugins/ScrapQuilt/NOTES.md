@@ -69,3 +69,10 @@ New Phrase（旧 Scrap Quilt、フォルダ ScrapQuilt）… 素材入れに放�
   - 素材入れは左下（下の帯 150 px の左 340 px、ListBox がスクロール）、つまみ欄はその右で短く、層は横いっぱい（qx = 24）。
     最初は「つまみ欄を左端から」にしたが、Figma で見た本人「つまみ欄が長すぎ。素材入れを下に落として層を横に長く」でこの形に
   - TAKE の帯（TakeStrip、processor.takeLayout() = 周ごとの小節数。ENDLESS のときだけ層の下に 22 px）
+- 1.5.0（2026-12-05）Figma で決定版 1.4.0 を見た本人「素材入れは層の左とほぼ同じ。いらない。機能は層の左に。8 個を超えることはない。S・M・×、ドラッグで外す・入れる」→
+  - maxPool 48 → 8（古い曲で多いときは、層が使っている素材を先に残して 8 個に）。素材が LAYERS より多くなったら LAYERS を上げる（callAsync、上げるだけ）
+  - 層の左: 名前（LayerName。クリック = 試聴、プラグインの外へドラッグして放す = 外す、右に長さ・BASS）、× = 外す、S = ソロ（soloMask、保存しない。processBlock・exportWav のゲイン）
+  - 層の行にファイル 1 つを落とす = addFileToLayer（読み込み済みならその層に、未読は pendingAssign で読み終わりに。いっぱいなら この層だけの素材 → 見えていない素材 → この層の素材 を出して入れ替え）。それ以外の所に落とす = 足す
+  - ScrapBin を削除。つまみは下に 1 列（全部 small）、LINK の横に SOUNDS n / 8・+ ADD・CLEAR。stripW 160 → 180（S・× の分）
+  - DSP 検査係 1 回目「直してから」で直した: 読み込み済みを層に置いたら autoMask を外す / sampleGrave を重ねない（試聴→外す で解放されなかった。前からの不具合）/
+    ソロは見えている層だけ（画面を閉じて LAYERS が減ると無音だった）/ 読めなかった素材を落とし直したら読み直す・setState で pendingAssign を消す / LAYERS の自動上げにジェスチャー。検査のテストは build/sqinspect/v150。2 回目「渡してよい」

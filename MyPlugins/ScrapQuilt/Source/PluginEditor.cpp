@@ -187,127 +187,50 @@ void Segments::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-ScrapBin::ScrapBin (ScrapQuiltProcessor& p) : proc (p)
+void LayerName::paint (juce::Graphics& g)
 {
-    list.setModel (this);
-    list.setRowHeight (30);
-    list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
-    list.getViewport()->setScrollBarThickness (6);
-    addAndMakeVisible (list);
-    addAndMakeVisible (addButton);
-    addAndMakeVisible (clearButton);
-    addButton.setTooltip ("Pick sounds or folders to put in the scrap bin");
-    clearButton.setTooltip ("Empty the scrap bin");
-    clearButton.getProperties().set ("sq", "plain");
-    addButton.onClick = [this] { if (onAdd) onAdd(); };
-    clearButton.onClick = [this] { proc.clearPool(); };
-}
-
-void ScrapBin::refresh()
-{
-    items = proc.poolSnapshot();
-    playing = proc.previewing();
-    list.updateContent();
-    list.repaint();
-    clearButton.setEnabled (! items.empty());
-    repaint();
-}
-
-void ScrapBin::resized()
-{
-    auto r = getLocalBounds();
-    auto top = r.removeFromTop (30);
-    clearButton.setBounds (top.removeFromRight (56).reduced (0, 3));
-    top.removeFromRight (4);
-    addButton.setBounds (top.removeFromRight (60).reduced (0, 3));
-    r.removeFromTop (8);
-    list.setBounds (r);
-}
-
-void ScrapBin::paint (juce::Graphics& g)
-{
-    if (dropHot)
+    auto r = getLocalBounds().toFloat();
+    const bool hot = isMouseOver() && ! empty;
+    juce::String t = (previewing ? juce::String::fromUTF8 ("\xe2\x96\xb8 ") : juce::String()) + text;
+    float infoW = 0.0f;
+    if (info.isNotEmpty())
     {
-        g.setColour (accent.withAlpha (0.06f));
-        g.fillRoundedRectangle (getLocalBounds().toFloat().withTrimmedTop (36.0f), 4.0f);
+        g.setFont (font (9.5f, true, 0.08f));
+        infoW = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), info) + 6.0f;
+        g.setColour (dim);
+        g.drawText (info, r.removeFromRight (infoW), juce::Justification::centredRight);
     }
-    g.setColour (ink);
-    g.setFont (font (13.0f, true, 0.12f));
-    g.drawText ("SCRAPS", 0, 0, 80, 30, juce::Justification::centredLeft);
-    g.setColour (dim);
-    g.setFont (font (12.0f));
-    g.drawText (juce::String ((int) items.size()) + " / " + juce::String (ScrapQuiltProcessor::maxPool), 70, 0, 60, 30, juce::Justification::centredLeft);
-    g.setColour (dropHot ? accent : ink);
-    g.fillRect (0.0f, 35.0f, (float) getWidth(), dropHot ? 1.5f : 1.0f);
-
-    if (items.empty())
+    g.setColour (empty ? dim : (previewing ? accent : ink));
+    g.setFont (font (12.5f, ! empty));
+    g.drawFittedText (t, r.toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
+    if (hot)
     {
-        auto box = getLocalBounds().withTrimmedTop (52).reduced (0, 4).toFloat();
-        juce::Path p;
-        p.addRoundedRectangle (box, 6.0f);
-        juce::Path dashed;
-        const float dash[] = { 4.0f, 4.0f };
-        juce::PathStrokeType (1.0f).createDashedStroke (dashed, p, dash, 2);
-        g.setColour (dropHot ? accent : hair.darker (0.1f));
-        g.fillPath (dashed);
-        g.setColour (dropHot ? accent : dim);
-        g.setFont (font (13.0f));
-        g.drawFittedText ("Drag sounds here from Splice, Finder or Logic\n(folders too), then press ROLL.",
-                          box.reduced (12, 6).toNearestInt(), juce::Justification::centred, 4);
+        g.setColour (ink.withAlpha (0.35f));
+        g.fillRect (r.getX(), r.getBottom() - 2.0f, juce::jmin (r.getWidth(), juce::GlyphArrangement::getStringWidth (font (12.5f, true), t)), 1.0f);
     }
 }
 
-void ScrapBin::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool)
+bool LayerName::outsideAt (const juce::MouseEvent& e) const
 {
-    if (! juce::isPositiveAndBelow (row, (int) items.size())) return;
-    const auto& it = items[(size_t) row];
-    const bool isPlaying = it.path == playing;
-    if (isPlaying)
-    {
-        g.setColour (ink.withAlpha (0.06f));
-        g.fillRect (0, 0, w, h - 1);
-    }
-    g.setColour (hair.withAlpha (0.7f));
-    g.fillRect (0, h - 1, w, 1);
-
-    // 使っている層の色（小さな四角）
-    float x = 2.0f;
-    for (int L = 0; L < sq::maxLayers; ++L)
-        if (it.usedBy & (1 << L)) { g.setColour (patch[L]); g.fillRoundedRectangle (x, h * 0.5f - 3.0f, 6.0f, 6.0f, 1.0f); x += 8.0f; }
-    x = juce::jmax (x, 2.0f) + (x > 2.0f ? 4.0f : 0.0f);
-
-    const float right = (float) w - 24.0f;
-    juce::String info = it.state == 0 ? "loading" : (it.state == 2 ? "can't read" : juce::String (it.seconds, it.seconds < 10 ? 1 : 0) + " s");
-    g.setColour (it.state == 2 ? accent : (it.state == 0 ? dim : ink));
-    g.setFont (font (12.5f));
-    g.drawText ((isPlaying ? juce::String::fromUTF8 ("\xe2\x96\xb8 ") : juce::String()) + it.name,
-                (int) x, 0, (int) (right - x - (it.bassy ? 100 : 56)), h, juce::Justification::centredLeft, true);
-    g.setColour (dim);
-    g.setFont (font (10.5f));
-    g.drawText (info, (int) right - 46, 0, 44, h, juce::Justification::centredRight);
-    if (it.bassy)
-    {
-        g.setFont (font (9.5f, true, 0.1f));
-        g.drawText ("BASS", (int) right - 94, 0, 44, h, juce::Justification::centredRight);
-    }
-    g.setColour (dim.withAlpha (0.8f));
-    g.setFont (font (14.0f));
-    g.drawText (juce::String::fromUTF8 ("\xc3\x97"), (int) right, 0, 24, h, juce::Justification::centred);
+    auto* top = getTopLevelComponent();
+    if (top == nullptr) return false;
+    return ! top->getLocalBounds().contains (e.getEventRelativeTo (top).getPosition());
 }
 
-void ScrapBin::listBoxItemClicked (int row, const juce::MouseEvent& e)
+void LayerName::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! juce::isPositiveAndBelow (row, (int) items.size())) return;
-    const auto path = items[(size_t) row].path;
-    if (e.x > list.getVisibleRowWidth() - 28) proc.removeFromPool (path);
-    else proc.previewPool (path);
-    refresh();
+    if (empty || e.getDistanceFromDragStart() < 6) return;
+    dragged = true;
+    const bool out = outsideAt (e);
+    setMouseCursor (out ? juce::MouseCursor::CopyingCursor : juce::MouseCursor::DraggingHandCursor);
+    if (onDragging) onDragging (out);
 }
 
-juce::String ScrapBin::getTooltipForRow (int row)
+void LayerName::mouseUp (const juce::MouseEvent& e)
 {
-    if (! juce::isPositiveAndBelow (row, (int) items.size())) return {};
-    return items[(size_t) row].path + "\nClick: listen / stop    x: take it out of the bin";
+    setMouseCursor (juce::MouseCursor::NormalCursor);
+    if (dragged) { if (onDragOut) onDragOut (outsideAt (e)); dragged = false; return; }
+    if (! empty && onClick) onClick();
 }
 
 //==============================================================================
@@ -451,11 +374,22 @@ void QuiltView::paint (juce::Graphics& g)
         g.setColour (patch[L]);
         g.fillRect (0.0f, y + 12.0f, 2.0f, juce::jmin (16.0f, rowH - 24.0f));
     }
+    // ファイルを持ってきている: 落とすとその層へ
+    if (dropRow >= 0 && dropRow < n)
+    {
+        auto rr = juce::Rectangle<float> (0.0f, dropRow * rowH, r.getWidth(), rowH).reduced (0.0f, 1.0f);
+        g.setColour (accent.withAlpha (0.07f));
+        g.fillRect (rr);
+        g.setColour (accent);
+        g.drawRect (rr, 1.5f);
+        g.setFont (font (11.0f, true));
+        g.drawText ("drop: put this sound in layer " + juce::String (dropRow + 1), rr.withTrimmedLeft (gx + 8.0f).removeFromTop (18.0f), juce::Justification::centredLeft);
+    }
     if (ph == nullptr || ph->ticks <= 0 || ph->events.empty())
     {
         g.setColour (dim);
         g.setFont (font (13.0f));
-        g.drawText ("Drop sounds into SCRAPS (bottom left), then press ROLL", juce::Rectangle<float> (gx, 0, gw, gridH()), juce::Justification::centred);
+        g.drawText ("Drop sounds here (up to 8, from Splice, Finder or Logic), then press ROLL. Drop on a layer to put a sound there", juce::Rectangle<float> (gx, 0, gw, gridH()), juce::Justification::centred);
         if (ph == nullptr || ph->ticks <= 0) return;
     }
     double t0, t1;
@@ -682,18 +616,36 @@ ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p)
 {
     setLookAndFeel (&look);
 
-    addAndMakeVisible (bin);
-    bin.onAdd = [this] { openChooser(); };
+    for (auto* b : { &addButton, &clearButton }) { b->getProperties().set ("sq", "plain"); addAndMakeVisible (b); }
+    addButton.setTooltip ("Add sounds (up to " + juce::String (ScrapQuiltProcessor::maxPool) + "). You can also drop files anywhere, or onto a layer to put the sound there");
+    clearButton.setTooltip ("Take all sounds out");
+    addButton.onClick = [this] { openChooser(); };
+    clearButton.onClick = [this] { processor.clearPool(); };
     addAndMakeVisible (quilt);
 
     for (int L = 0; L < sq::maxLayers; ++L)
     {
         auto& s = strips[L];
-        s.name.setFont (font (12.5f, true));
-        s.name.setColour (juce::Label::textColourId, ink);
-        s.name.setMinimumHorizontalScale (0.7f);
-        s.name.setBorderSize ({ 0, 0, 0, 0 });
-        for (auto* b : { &s.hold, &s.reroll, &s.mute }) b->getProperties().set ("sq", "plain");
+        s.name.onClick = [this, L] { processor.previewPool (processor.layerPath (L)); };
+        s.name.onDragging = [this] (bool out) { status = out ? "Release to take this sound out" : "Drag outside the plugin to take it out"; statusTicks = 30; };
+        s.name.onDragOut = [this, L] (bool out)
+        {
+            if (! out) { status = {}; return; }
+            const auto nm = processor.layerName (L);
+            processor.removeLayerSample (L);
+            status = "Took out " + nm; statusTicks = 90;
+        };
+        for (auto* b : { &s.hold, &s.reroll, &s.solo, &s.mute, &s.remove }) b->getProperties().set ("sq", "plain");
+        s.solo.setClickingTogglesState (true);
+        s.solo.setColour (juce::TextButton::buttonOnColourId, ink);
+        s.solo.setTooltip ("Solo: hear only the layers with S on");
+        s.solo.onClick = [this, L]
+        {
+            const int bit = 1 << L;
+            if (strips[L].solo.getToggleState()) processor.soloMask.fetch_or (bit); else processor.soloMask.fetch_and (~bit);
+        };
+        s.remove.setTooltip ("Take this sound out (or drag its name outside the plugin)");
+        s.remove.onClick = [this, L] { const auto nm = processor.layerName (L); processor.removeLayerSample (L); status = "Took out " + nm; statusTicks = 90; };
         s.hold.setClickingTogglesState (true);
         s.hold.setColour (juce::TextButton::buttonOnColourId, ink);
         s.hold.setTooltip ("HOLD: keep this layer when you press ROLL");
@@ -709,7 +661,7 @@ ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p)
         s.vol.setTooltip ("Layer volume (double-click: 0 dB)");
         s.vol.att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "vol" + juce::String (L + 1), s.vol);
         s.vol.setDoubleClickReturnValue (true, 0.0);
-        for (juce::Component* c : { (juce::Component*) &s.name, (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.mute, (juce::Component*) &s.vol })
+        for (juce::Component* c : { (juce::Component*) &s.name, (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.solo, (juce::Component*) &s.mute, (juce::Component*) &s.remove, (juce::Component*) &s.vol })
             addChildComponent (c);
     }
 
@@ -815,7 +767,7 @@ void ScrapQuiltEditor::setupKnob (LineSlider& k, const char* id, const char* nam
 
 void ScrapQuiltEditor::openChooser()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Add sounds to the scrap bin",
+    chooser = std::make_unique<juce::FileChooser> ("Add sounds",
                                                    juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Splice/sounds"),
                                                    "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.ogg;*.caf");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
@@ -828,11 +780,27 @@ void ScrapQuiltEditor::openChooser()
                           });
 }
 
-void ScrapQuiltEditor::filesDropped (const juce::StringArray& files, int, int)
+int QuiltView::rowAt (juce::Point<int> p) const
 {
-    bin.dropHot = false;
-    processor.addFiles (files);
-    bin.refresh();
+    if (! getLocalBounds().contains (p) || (float) p.y >= gridH()) return -1;
+    return juce::jlimit (0, juce::jmax (1, rows) - 1, (int) (p.y / (gridH() / (float) juce::jmax (1, rows))));
+}
+
+void ScrapQuiltEditor::fileDragMove (const juce::StringArray& files, int x, int y)
+{
+    // 1 つのファイルを層の行に持ってきたら、その層に入れる（それ以外は足すだけ）
+    int r = files.size() == 1 && ! juce::File (files[0]).isDirectory() ? quilt.rowAt (quilt.getLocalPoint (this, juce::Point<int> (x, y))) : -1;
+    if (r != quilt.dropRow) { quilt.dropRow = r; quilt.repaint(); }
+}
+
+void ScrapQuiltEditor::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    fileDragMove (files, x, y);
+    const int r = quilt.dropRow;
+    quilt.dropRow = -2;
+    quilt.repaint();
+    if (r >= 0) processor.addFileToLayer (r, files[0]);
+    else processor.addFiles (files);
 }
 
 void ScrapQuiltEditor::updateKeeps()
@@ -843,23 +811,36 @@ void ScrapQuiltEditor::updateKeeps()
 
 void ScrapQuiltEditor::timerCallback()
 {
+    if (processor.previewing() != seenPreview) { seenPreview = processor.previewing(); seenVersion = -1; }
     const int v = processor.version.load();
     const int cnt = juce::jlimit (1, sq::maxLayers, (int) std::lround (processor.apvts.getRawParameterValue ("count")->load()));
     if (v != seenVersion || cnt != seenCount)
     {
         const bool countChanged = cnt != seenCount;
         seenVersion = v; seenCount = cnt;
-        bin.refresh();
+        if (countChanged) processor.soloMask.fetch_and ((1 << cnt) - 1);   // 見えない層の S は外す
+        clearButton.setEnabled (processor.poolSize() > 0);
+        const auto pool = processor.poolSnapshot();
+        const auto prev = processor.previewing();
         for (int L = 0; L < sq::maxLayers; ++L)
         {
             auto& s = strips[L];
             const auto nm = processor.layerName (L);
-            s.name.setText (nm.isEmpty() ? juce::String ("(empty)") : nm, juce::dontSendNotification);
-            s.name.setColour (juce::Label::textColourId, nm.isEmpty() ? dim : ink);
+            const auto lp = processor.layerPath (L);
+            s.name.empty = nm.isEmpty();
+            s.name.text = nm.isEmpty() ? juce::String ("(empty) drop a sound here") : nm;
+            s.name.previewing = lp.isNotEmpty() && lp == prev;
+            s.name.info = {};
+            for (auto& it : pool)
+                if (it.path == lp) s.name.info = it.state == 0 ? "loading" : (it.state == 2 ? "can't read" : (it.bassy ? "BASS  " : "") + juce::String (it.seconds, it.seconds < 10 ? 1 : 0) + " s");
+            s.name.setTooltip (lp.isEmpty() ? juce::String ("Drop a sound on this row") : lp + "\nClick: listen / stop    Drag outside the plugin: take it out");
+            s.name.repaint();
+            s.remove.setEnabled (lp.isNotEmpty());
             s.hold.setToggleState (processor.hold (L), juce::dontSendNotification);
             s.hold.setTooltip ("HOLD: keep this layer when you press ROLL" + (nm.isEmpty() ? juce::String() : "\n" + nm));
-            for (juce::Component* c : { (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.mute, (juce::Component*) &s.vol })
-                c->setVisible (L < cnt);                        // 名前は resized で（行が低いと出さない）
+            for (juce::Component* c : { (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.solo, (juce::Component*) &s.mute, (juce::Component*) &s.remove, (juce::Component*) &s.vol })
+                c->setVisible (L < cnt);
+            s.solo.setToggleState (((processor.soloMask.load() >> L) & 1) != 0, juce::dontSendNotification);   // 名前は resized で（行が低いと出さない）
         }
         quilt.rows = cnt;
         if (countChanged) resized();
@@ -930,8 +911,10 @@ void ScrapQuiltEditor::paint (juce::Graphics& g)
     // 細い区切り線
     g.setColour (hair);
     g.fillRect (0, headerH, getWidth(), 1);
-    g.fillRect (dividerX, bin.getY(), 1, bin.getHeight());
-    g.fillRect (24, bin.getY() - 16, getWidth() - 48, 1);
+    g.fillRect (24, controlsArea.getY() - 12, getWidth() - 48, 1);
+    g.setColour (dim);
+    g.setFont (font (10.5f, true, 0.12f));
+    g.drawText ("SOUNDS  " + juce::String (processor.poolSize()) + " / " + juce::String (ScrapQuiltProcessor::maxPool), scrapsLabel, juce::Justification::centredLeft);
     g.fillRect (0, getHeight() - footerH, getWidth(), 1);
 }
 
@@ -952,12 +935,9 @@ void ScrapQuiltEditor::resized()
     newTakeButton.setBounds (top.removeFromRight (96).reduced (0, 3));
 
     const int bodyTop = headerH + 16, bodyBottom = getHeight() - footerH - 16;
-    // 1.4.0（Figma で本人と）: 上 = 層を横いっぱい、下の帯 = 左に素材入れ（中はスクロール）・右につまみ（短く）
-    const int bandH = 150, bandY = bodyBottom - bandH;
-    bin.setBounds (24, bandY, 340, bandH);
-    dividerX = 380;
-    controlsArea = { dividerX + 24, bodyBottom - 128, getWidth() - dividerX - 48, 128 };
-    const int upperBottom = bandY - 32;
+    // 1.5.0（Figma で本人と）: 素材入れの欄をなくし（層の左で扱う）、つまみは下に 1 列、層は横いっぱい・縦も広く
+    controlsArea = { 24, bodyBottom - 52, getWidth() - 48, 52 };
+    const int upperBottom = controlsArea.getY() - 26;
     const int qx = 24, qw = getWidth() - qx - 24;
     // 層の表示の上の帯: MODE（と ENDLESS の設定）・ZOOM
     {
@@ -991,56 +971,63 @@ void ScrapQuiltEditor::resized()
         s.name.setVisible (showName && L < n);
         if (row.getHeight() >= 62)
         {
-            s.name.setBounds (row.removeFromTop (18));
+            auto top = row.removeFromTop (18);
+            s.remove.setBounds (top.removeFromRight (18)); top.removeFromRight (2);
+            s.name.setBounds (top);
             auto lower = row.removeFromBottom (22);
-            s.hold.setBounds (lower.removeFromLeft (44)); lower.removeFromLeft (2);
-            s.reroll.setBounds (lower.removeFromLeft (26)); lower.removeFromLeft (2);
+            s.hold.setBounds (lower.removeFromLeft (42)); lower.removeFromLeft (2);
+            s.reroll.setBounds (lower.removeFromLeft (24)); lower.removeFromLeft (2);
+            s.solo.setBounds (lower.removeFromLeft (24)); lower.removeFromLeft (2);
             s.mute.setBounds (lower.removeFromLeft (24));
             s.vol.setBounds (row.withSizeKeepingCentre (row.getWidth(), juce::jmin (22, row.getHeight())));
         }
         else if (showName)
         {
-            s.name.setBounds (row.removeFromTop (16));
+            auto top = row.removeFromTop (16);
+            s.remove.setBounds (top.removeFromRight (18)); top.removeFromRight (2);
+            s.name.setBounds (top);
             auto line = row.withSizeKeepingCentre (row.getWidth(), juce::jmin (22, row.getHeight()));
-            s.hold.setBounds (line.removeFromLeft (40)); line.removeFromLeft (2);
-            s.reroll.setBounds (line.removeFromLeft (22)); line.removeFromLeft (2);
-            s.mute.setBounds (line.removeFromLeft (22)); line.removeFromLeft (6);
+            s.hold.setBounds (line.removeFromLeft (38)); line.removeFromLeft (1);
+            s.reroll.setBounds (line.removeFromLeft (20)); line.removeFromLeft (1);
+            s.solo.setBounds (line.removeFromLeft (22)); line.removeFromLeft (1);
+            s.mute.setBounds (line.removeFromLeft (24)); line.removeFromLeft (4);
             s.vol.setBounds (line);
         }
         else
         {
             auto line = row.withSizeKeepingCentre (row.getWidth(), juce::jmin (22, row.getHeight()));
-            s.hold.setBounds (line.removeFromLeft (40)); line.removeFromLeft (2);
-            s.reroll.setBounds (line.removeFromLeft (22)); line.removeFromLeft (2);
-            s.mute.setBounds (line.removeFromLeft (22)); line.removeFromLeft (6);
+            s.hold.setBounds (line.removeFromLeft (36)); line.removeFromLeft (1);
+            s.reroll.setBounds (line.removeFromLeft (18)); line.removeFromLeft (1);
+            s.solo.setBounds (line.removeFromLeft (20)); line.removeFromLeft (1);
+            s.mute.setBounds (line.removeFromLeft (22)); line.removeFromLeft (1);
+            s.remove.setBounds (line.removeFromLeft (16)); line.removeFromLeft (3);
             s.vol.setBounds (line);
         }
     }
 
-    // つまみ: 大きい 4 本を 2 列、小さい 3 本を 1 列、切り替えを 1 列
-    auto c = controlsArea;
-    const int gap = 28;
-    const int segW = 120, smallW = 170;
-    const int bigW = (c.getWidth() - segW - smallW - gap * 3) / 2;
-    auto colA = c.removeFromLeft (bigW); c.removeFromLeft (gap);
-    auto colB = c.removeFromLeft (bigW); c.removeFromLeft (gap);
-    auto colC = c.removeFromLeft (smallW); c.removeFromLeft (gap);
-    auto colD = c;
-    const int bigH = 50;
-    density.setBounds (colA.removeFromTop (bigH)); colA.removeFromTop (c.getHeight() - bigH * 2);
-    chop.setBounds (colA.removeFromTop (bigH));
-    pitch.setBounds (colB.removeFromTop (bigH)); colB.removeFromTop (c.getHeight() - bigH * 2);
-    chaos.setBounds (colB.removeFromTop (bigH));
-    const int smH = 38, smGap = (colC.getHeight() - smH * 3) / 2;
-    count.setBounds (colC.removeFromTop (smH)); colC.removeFromTop (smGap);
-    transpose.setBounds (colC.removeFromTop (smH)); colC.removeFromTop (smGap);
-    level.setBounds (colC.removeFromTop (smH));
-    barsSeg.setBounds (colD.removeFromTop (50));
-    colD.removeFromTop (colD.getHeight() - 50);
-    gridSeg.setBounds (colD);
+    // つまみ: 1 列（大きい 4 本・小さい 3 本・BARS・GRID）
+    {
+        auto c = controlsArea;
+        const int gap = 14;
+        const int barsW = 132, gridW = 96;
+        const int kW = (c.getWidth() - barsW - gridW - gap * 8) / 7;
+        for (auto* k : { &density, &chop, &pitch, &chaos, &count, &transpose, &level })
+        {
+            k->small = true;                                    // 1 列に並べるので、どれも小さい形
+            k->setBounds (c.removeFromLeft (kW).withSizeKeepingCentre (kW, 40).withY (c.getY() + 10));
+            c.removeFromLeft (gap);
+        }
+        barsSeg.setBounds (c.removeFromLeft (barsW)); c.removeFromLeft (gap);
+        gridSeg.setBounds (c.removeFromLeft (gridW));
+    }
 
     auto f = getLocalBounds().removeFromBottom (footerH).reduced (16, 5);
     presetBar.setBounds (f.removeFromRight (presetBar.preferredWidth()).withSizeKeepingCentre (presetBar.preferredWidth(), myp::PresetBar::height));
     f.removeFromRight (6);
+    // LINK の横の空き: 素材の数・+ ADD・CLEAR
+    clearButton.setBounds (f.removeFromRight (60).reduced (0, 3)); f.removeFromRight (4);
+    addButton.setBounds (f.removeFromRight (64).reduced (0, 3)); f.removeFromRight (4);
+    scrapsLabel = f.removeFromRight (96);
+    f.removeFromRight (12);
     linkBar.setBounds (f.withSizeKeepingCentre (f.getWidth(), plink::LinkBar::height));
 }

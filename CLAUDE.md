@@ -175,9 +175,10 @@
   0.2.0 でマルチアウト（7 出口 1 Main / 2 Kick / 3 Snare / 4 Room / 5 Toms / 6 Hi-Hat / 7 Cymbals、並びは固定。部品の出口にはその部品の全マイク＋EDM の層、
   ROOM は全部の部品のルームをまとめて、スイッチは曲の配線なのでプリセットで変えない。本人「マルチアウト作って」）。Plugin Link は LINK 欄だけ（Kind 27 は未登録）。試作・テストは tools/render.cpp・tools/test_inspect.cpp（DSP 検査係）
 
-- New Phrase（フォルダは ScrapQuilt のまま）1.4.0 … 素材入れ（Splice などからドラッグ&ドロップ、× で出す、最大 48 個・頭 20 秒）の音を ROLL でランダムに 1〜8 層へ割り当て、
+- New Phrase（フォルダは ScrapQuilt のまま）1.5.0 … 素材（Splice などからドラッグ&ドロップ、最大 8 個・頭 20 秒。1.5.0 で素材入れの欄をなくし、層の左で 試聴・S・M・×・行に落として入れ替え）の音を ROLL でランダムに 1〜8 層へ割り当て、
   Logic のテンポに合わせて切って並べる AU 音源（aumu Sqlt。2026-12-03 本人「意図しない音を作りたい」、参考 phrz・Masscut → ミックスエンジニア係「形を変えれば価値あり」→ 絞った形で）。
   DENSITY / CHOP / PITCH / CHAOS（逆再生・繰り返し）、LAYERS、BARS 1/2/4/8 小節（8 は前半を後半で崩して繰り返す）、GRID、層ごとの HOLD・↻・M・音量、履歴、KEEP 4、DRAG WAV、MIDI C1 = ROLL。
+  1.5.0: Figma で本人「素材入れは層の左と同じ」→ 欄をなくし、つまみは下に 1 列、LINK の横に SOUNDS・+ ADD・CLEAR。
   1.4.0: 画面を Figma で相談して（ファイル「New Phrase UI」）層の左の欄を細く・横スクロール＋ズーム・つまみ欄を左端から・テイクの帯。
   1.3.0: MODE LOOP / ENDLESS（周の頭で HOLD 以外を 1 層ずつか全部、1/2/4 周ごとに引き直し続ける。鳴った周はテイクに全部残り、DRAG WAV でテイク全部を 1 本の WAV に）、
   片のドラッグ編集（鳴る位置 / Option で素材の鳴らし始め、動かした層は自動で HOLD）。曲では DRAG WAV → オーディオトラックに貼る使い方（録音しない）。

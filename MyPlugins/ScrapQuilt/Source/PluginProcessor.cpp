@@ -167,8 +167,94 @@ void ScrapQuiltProcessor::expandAdds()
         }
     }
     if (files.isEmpty()) addMessage ("No audio files there (WAV / AIFF / FLAC / MP3 / M4A)");
-    if (skipped > 0) addMessage ("The scrap bin holds " + juce::String (maxPool) + " sounds - " + juce::String (skipped) + " were left out");
-    if (added > 0) ++version;
+    if (skipped > 0) addMessage ("Up to " + juce::String (maxPool) + " sounds - " + juce::String (skipped) + " left out (x on a layer takes one out)");
+    if (added > 0)
+    {
+        ++version;
+        // 素材が層の数より多くなったら、層の数を素材の数まで上げる（入れた素材が全部見えるように）
+        int n = 0;
+        { const juce::ScopedLock sl (stateLock); n = poolPaths.size(); }
+        if (n > (int) std::lround (pCount->load()))
+            juce::MessageManager::callAsync ([this, n, alive = juce::WeakReference<ScrapQuiltProcessor> (this)]
+            {
+                if (alive == nullptr) return;
+                if (auto* prm = apvts.getParameter ("count"))
+                    if ((int) std::lround (pCount->load()) < n)         // 上げるだけ（下げない）
+                    {
+                        prm->beginChangeGesture();
+                        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) juce::jmin (n, sq::maxLayers)));
+                        prm->endChangeGesture();
+                    }
+            });
+    }
+}
+
+void ScrapQuiltProcessor::addFileToLayer (int L, const juce::String& path)
+{
+    if (! juce::isPositiveAndBelow (L, sq::maxLayers)) return;
+    juce::File f (path);
+    if (! f.existsAsFile() || ! f.hasFileExtension ("wav;wave;aif;aiff;aifc;flac;mp3;m4a;ogg;caf")) { addMessage ("Drop one audio file on a layer (WAV / AIFF / FLAC / MP3 / M4A)"); return; }
+    juce::String old;
+    {
+        const juce::ScopedLock sl (stateLock);
+        if (loaded.find (path) != loaded.end())
+        {
+            // もう入っている素材: その層に使うだけ
+            if (history.empty()) history.push_back (layers);
+            layers[(size_t) L].path = path;
+            layers[(size_t) L].moves.clear();
+            autoMask &= ~(1 << L);                              // 自分で置いた層: 読み込みのときの「重複を直す」の対象から外す
+            pushHistory();
+        }
+        else
+        {
+            // いっぱいなら、その層の今の素材と入れ替える（ほかの層も使っていればそのまま残す）
+            if (! poolPaths.contains (path) && poolPaths.size() >= maxPool)
+            {
+                // 出すのは: この層だけが使っている素材 → 見えている層が使っていない素材 → この層の素材（同じ素材の層は別の素材に）
+                const int count = juce::jlimit (1, sq::maxLayers, (int) std::lround (pCount->load()));
+                auto usedByOthers = [&] (const juce::String& q, int except)
+                {
+                    for (int o = 0; o < count; ++o) if (o != except && layers[(size_t) o].path == q) return true;
+                    return false;
+                };
+                const auto mine = layers[(size_t) L].path;
+                if (mine.isNotEmpty() && ! usedByOthers (mine, L)) old = mine;
+                for (int i = 0; i < poolPaths.size() && old.isEmpty(); ++i)
+                    if (! usedByOthers (poolPaths[i], -1)) old = poolPaths[i];
+                if (old.isEmpty()) old = mine.isNotEmpty() ? mine : poolPaths[0];
+            }
+            pendingAssign[path] = L;
+        }
+    }
+    if (old.isNotEmpty()) removeFromPool (old);
+    {
+        const juce::ScopedLock sl (stateLock);
+        if (pendingAssign.count (path) > 0 && ! poolPaths.contains (path) && poolPaths.size() < maxPool)
+        {
+            poolPaths.add (path);
+            loadQueue.add (path);
+        }
+        else if (pendingAssign.count (path) > 0 && poolPaths.contains (path) && failed.contains (path))
+        {
+            failed.removeString (path);                         // 前に読めなかった素材: もう一度読んでみる（Splice でダウンロードした後など）
+            loadQueue.addIfNotAlreadyThere (path);
+        }
+        else if (pendingAssign.count (path) > 0 && ! poolPaths.contains (path))
+        {
+            pendingAssign.erase (path);
+            message = "Up to " + juce::String (maxPool) + " sounds - take one out with x first";
+        }
+    }
+    dirty = true;
+    ++version;
+    notify();
+}
+
+void ScrapQuiltProcessor::removeLayerSample (int L)
+{
+    const auto p = layerPath (L);
+    if (p.isNotEmpty()) removeFromPool (p);
 }
 
 void ScrapQuiltProcessor::removeFromPool (const juce::String& path)
@@ -176,6 +262,7 @@ void ScrapQuiltProcessor::removeFromPool (const juce::String& path)
     {
         const juce::ScopedLock sl (stateLock);
         poolPaths.removeString (path);
+        pendingAssign.erase (path);
         loadQueue.removeString (path);
         failed.removeString (path);
         auto it = loaded.find (path);
@@ -193,7 +280,7 @@ void ScrapQuiltProcessor::clearPool()
 {
     {
         const juce::ScopedLock sl (stateLock);
-        poolPaths.clear(); loadQueue.clear(); failed.clear();
+        poolPaths.clear(); loadQueue.clear(); failed.clear(); pendingAssign.clear();
         for (auto& kv : loaded) sampleGrave.push_back (kv.second);
         loaded.clear();
         previewPath = {}; sendPreview (nullptr, 2);
@@ -298,12 +385,25 @@ void ScrapQuiltProcessor::loadOne (const juce::String& path)
         if (! poolPaths.contains (path)) return;               // 読んでいる間に外された
         if (! ok)
         {
+            pendingAssign.erase (path);
             failed.addIfNotAlreadyThere (path);
             message = "Could not read " + juce::File (path).getFileName() + " (silent, too short, or not downloaded)";
         }
         else
         {
             loaded[path] = s;
+            // 層の行に落とした素材は、その層へ
+            auto pa = pendingAssign.find (path);
+            if (pa != pendingAssign.end())
+            {
+                const int L = pa->second;
+                pendingAssign.erase (pa);
+                if (history.empty()) history.push_back (layers);
+                layers[(size_t) L].path = path;
+                layers[(size_t) L].moves.clear();
+                autoMask &= ~(1 << L);
+                pushHistory();
+            }
             // 空の層にはすぐ素材を入れる（まとめて入れたとき、最初の 1 つが全部の層に入らないよう、
             // 自動で入れた層がほかの層と同じ素材なら、新しく読めた素材に替える）
             bool changed = false;
@@ -641,7 +741,12 @@ void ScrapQuiltProcessor::purge()
     }
     old.reset();
     const juce::ScopedLock sl (stateLock);
-    if (oldPreview != nullptr) sampleGrave.push_back (std::move (oldPreview));   // 鳴り終わるまで持つ
+    // 鳴り終わるまで持つ（同じ素材を 2 回並べると参照が 1 まで下がらず、いつまでも捨てられないので 1 回だけ）
+    if (oldPreview != nullptr && std::find (sampleGrave.begin(), sampleGrave.end(), oldPreview) == sampleGrave.end())
+        sampleGrave.push_back (std::move (oldPreview));
+    // 外すときにも並ぶので、同じ素材は 1 つにまとめてから（参照が 1 = ここだけ、になったら捨てる）
+    std::sort (sampleGrave.begin(), sampleGrave.end(), [] (const sq::SamplePtr& x, const sq::SamplePtr& y) { return x.get() < y.get(); });
+    sampleGrave.erase (std::unique (sampleGrave.begin(), sampleGrave.end()), sampleGrave.end());
     sampleGrave.erase (std::remove_if (sampleGrave.begin(), sampleGrave.end(),
                                        [] (const sq::SamplePtr& s) { return s.use_count() == 1 && s->playing.load() == 0; }),
                        sampleGrave.end());
@@ -808,7 +913,9 @@ void ScrapQuiltProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     expectPpq = ppq + n * pps;
 
     float gains[sq::maxLayers];
-    for (int i = 0; i < sq::maxLayers; ++i) gains[i] = pMute[i]->load() > 0.5f ? 0.0f : dbToGain (pVol[i]->load());
+    // S が立っている層があれば、それ以外は鳴らさない（見えない層の S は無視: 画面を閉じたまま LAYERS が減っても無音にならない）
+    const int solo = soloMask.load() & ((1 << juce::jlimit (1, sq::maxLayers, (int) std::lround (pCount->load()))) - 1);
+    for (int i = 0; i < sq::maxLayers; ++i) gains[i] = (pMute[i]->load() > 0.5f || (solo != 0 && ((solo >> i) & 1) == 0)) ? 0.0f : dbToGain (pVol[i]->load());
     const float transpose = (float) std::lround (pTranspose->load());
     const int count = juce::jlimit (1, sq::maxLayers, (int) std::lround (pCount->load()));
     masterSm.setTargetValue (dbToGain (pLevel->load()) / std::sqrt (juce::jmax (1.0f, count / 2.0f)));
@@ -891,7 +998,9 @@ juce::File ScrapQuiltProcessor::exportWav()
     if (same) return lastExportFile;
 
     float gains[sq::maxLayers];
-    for (int i = 0; i < sq::maxLayers; ++i) gains[i] = pMute[i]->load() > 0.5f ? 0.0f : dbToGain (pVol[i]->load());
+    // S が立っている層があれば、それ以外は鳴らさない（見えない層の S は無視: 画面を閉じたまま LAYERS が減っても無音にならない）
+    const int solo = soloMask.load() & ((1 << juce::jlimit (1, sq::maxLayers, (int) std::lround (pCount->load()))) - 1);
+    for (int i = 0; i < sq::maxLayers; ++i) gains[i] = (pMute[i]->load() > 0.5f || (solo != 0 && ((solo >> i) & 1) == 0)) ? 0.0f : dbToGain (pVol[i]->load());
     const float transpose = (float) std::lround (pTranspose->load());
 
     auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("New Phrase");
@@ -1027,10 +1136,24 @@ void ScrapQuiltProcessor::setStateInformation (const void* data, int sizeInBytes
     {
         const juce::ScopedLock sl (stateLock);
         failed.clear();
+        pendingAssign.clear();
         poolPaths.clear();
         const auto pool = q.getChildWithName ("POOL");
         for (int i = 0; i < pool.getNumChildren(); ++i) poolPaths.addIfNotAlreadyThere (pool.getChild (i).getProperty ("p", "").toString());
         poolPaths.removeEmptyStrings();
+        // 1.5.0 で素材は 8 個まで: 前の版の曲で多いときは、層が使っている素材を先に残す
+        if (poolPaths.size() > maxPool)
+        {
+            juce::StringArray keep;
+            const auto lays = q.getChildWithName ("LAYERS");
+            for (int i = 0; i < lays.getNumChildren() && keep.size() < maxPool; ++i)
+            {
+                const auto lp = lays.getChild (i).getProperty ("p", "").toString();
+                if (lp.isNotEmpty() && poolPaths.contains (lp)) keep.addIfNotAlreadyThere (lp);
+            }
+            for (auto& p : poolPaths) if (keep.size() < maxPool) keep.addIfNotAlreadyThere (p);
+            poolPaths = keep;
+        }
         // 同じパスの素材は読み直さずに使う（Logic が状態を入れ直すたびに全部読み直さない）
         for (auto it = loaded.begin(); it != loaded.end(); )
         {

@@ -15,7 +15,7 @@ public:
     ScrapQuiltProcessor();
     ~ScrapQuiltProcessor() override;
 
-    static constexpr int maxPool = 48;          // 素材入れに入れられる数
+    static constexpr int maxPool = 8;           // 素材の数（1.5.0: 素材入れの欄をなくし、層の左で扱う。本人「8 個を超えることはない」）
     static constexpr double maxSeconds = 20.0;  // 1 つの素材の頭から読む長さ
     static constexpr int numKeeps = 4;
     static constexpr int noteRoll = 36;         // C1 = ROLL、C#1〜E1 = KEEP 1〜4 を呼ぶ
@@ -63,6 +63,12 @@ public:
     void clearPool();
     std::vector<PoolItem> poolSnapshot() const;
     void previewPool (const juce::String& path);           // 空なら止める
+    // 1.5.0: 層の行に落とした素材をその層へ（いっぱいなら、その層の今の素材と入れ替え）。層の素材を出す
+    void addFileToLayer (int layer, const juce::String& path);
+    void removeLayerSample (int layer);
+    juce::String layerPath (int layer) const { const juce::ScopedLock sl (stateLock); return layers[(size_t) juce::jlimit (0, sq::maxLayers - 1, layer)].path; }
+    int poolSize() const { const juce::ScopedLock sl (stateLock); return poolPaths.size(); }
+    std::atomic<int> soloMask { 0 };                        // S（ソロ）: 立っている層だけ鳴らす（曲には保存しない）
     juce::String previewing() const { const juce::ScopedLock sl (stateLock); return previewPath; }
 
     //== 引く ==
@@ -135,6 +141,7 @@ private:
     std::array<Keep, numKeeps> keeps;
     juce::Random rng;
     juce::String previewPath, message;
+    std::map<juce::String, int> pendingAssign;            // 読み終わったらこの層へ（addFileToLayer）
     struct TakeEntry { sq::PhrasePtr ph; int loops = 1; };
     std::vector<TakeEntry> take;                           // ENDLESS で鳴った順（最後 = 今鳴っているもの）
     static constexpr int maxTakeBars = 256;
@@ -181,5 +188,6 @@ private:
     std::atomic<float>* pEvery = nullptr;
     std::atomic<float>* pEvolve = nullptr;
 
+    JUCE_DECLARE_WEAK_REFERENCEABLE (ScrapQuiltProcessor)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScrapQuiltProcessor)
 };
