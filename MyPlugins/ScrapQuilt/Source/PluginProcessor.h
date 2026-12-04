@@ -93,6 +93,7 @@ public:
     //== ENDLESS のテイク（鳴った周を順番に全部残す。曲には保存しない）==
     bool endless() const { return std::lround (pMode->load()) == 1; }
     int takeBars() const;
+    std::vector<int> takeLayout() const;                  // テイクの周ごとの小節数（画面のテイクの帯）
     void newTake();
 
     static const juce::StringArray& structIds();           // 変えるとフレーズを作り直す

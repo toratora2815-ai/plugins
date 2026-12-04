@@ -311,11 +311,97 @@ juce::String ScrapBin::getTooltipForRow (int row)
 }
 
 //==============================================================================
+QuiltView::QuiltView (ScrapQuiltProcessor& p) : proc (p)
+{
+    bar.setColour (juce::ScrollBar::thumbColourId, dim.withAlpha (0.55f));
+    bar.setColour (juce::ScrollBar::trackColourId, hair.withAlpha (0.35f));
+    bar.setAutoHide (false);
+    bar.addListener (this);
+    addChildComponent (bar);
+    syncBar();
+}
+
+double QuiltView::maxZoom() const
+{
+    // 1 小節が見えている幅いっぱいになるまで（1・2 小節のフレーズは半小節まで）
+    auto ph = proc.shownPhrase();
+    const int bars = ph != nullptr ? juce::jmax (1, ph->bars) : 1;
+    return juce::jmax (2.0, (double) bars);
+}
+
+void QuiltView::setZoom (double z, double anchorFrac)
+{
+    z = juce::jlimit (1.0, maxZoom(), z);
+    const double anchor = start + anchorFrac / zoom;      // 止める所（フレーズの割合）
+    zoom = z;
+    start = juce::jlimit (0.0, 1.0 - 1.0 / zoom, anchor - anchorFrac / zoom);
+    syncBar();
+    resized();
+    repaint();
+    if (onZoomChanged) onZoomChanged();
+}
+
+void QuiltView::follow (double beatFrac)
+{
+    if (zoom <= 1.0001 || beatFrac < 0.0) return;
+    if (juce::Time::getMillisecondCounterHiRes() - lastUserScrollMs < 2500.0) return;   // 自分でスクロールした直後は追わない
+    const double span = 1.0 / zoom;
+    if (beatFrac < start || beatFrac > start + span)
+    {
+        start = juce::jlimit (0.0, 1.0 - span, beatFrac - span * 0.05);
+        syncBar();
+    }
+}
+
+void QuiltView::syncBar()
+{
+    bar.setRangeLimits (0.0, 1.0, juce::dontSendNotification);
+    bar.setCurrentRange (start, 1.0 / zoom, juce::dontSendNotification);
+    bar.setVisible (zoom > 1.0001);
+}
+
+void QuiltView::scrollBarMoved (juce::ScrollBar*, double newRangeStart)
+{
+    start = juce::jlimit (0.0, 1.0 - 1.0 / zoom, newRangeStart);
+    lastUserScrollMs = juce::Time::getMillisecondCounterHiRes();
+    repaint();
+}
+
+void QuiltView::resized()
+{
+    bar.setBounds ((int) gridX(), getHeight() - scrollH, getWidth() - (int) gridX(), scrollH);
+}
+
+void QuiltView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (e.position.x < gridX()) return;
+    const double frac = juce::jlimit (0.0, 1.0, (double) ((e.position.x - gridX()) / juce::jmax (1.0f, (float) getWidth() - gridX())));
+    if (e.mods.isCommandDown() || e.mods.isCtrlDown())
+    {
+        setZoom (zoom * std::pow (2.0, w.deltaY * 2.0), frac);   // ⌘ ＋ ホイール = ズーム（マウスの所を止めて）
+        lastUserScrollMs = juce::Time::getMillisecondCounterHiRes();
+        return;
+    }
+    if (zoom <= 1.0001) return;
+    const float d = std::abs (w.deltaX) > std::abs (w.deltaY) ? -w.deltaX : -w.deltaY;   // 横スクロール（縦のホイールでも横に動く）
+    start = juce::jlimit (0.0, 1.0 - 1.0 / zoom, start + d * 0.5 / zoom);
+    lastUserScrollMs = juce::Time::getMillisecondCounterHiRes();
+    syncBar();
+    repaint();
+}
+
+void QuiltView::mouseMagnify (const juce::MouseEvent& e, float scale)
+{
+    const double frac = juce::jlimit (0.0, 1.0, (double) ((e.position.x - gridX()) / juce::jmax (1.0f, (float) getWidth() - gridX())));
+    setZoom (zoom * scale, frac);                         // トラックパッドのピンチ
+    lastUserScrollMs = juce::Time::getMillisecondCounterHiRes();
+}
+
 bool QuiltView::tickRange (const sq::Phrase& ph, double& t0, double& t1) const
 {
-    t0 = 0.0; t1 = (double) ph.ticks;
-    if (view == 1) t1 = ph.ticks * 0.5;
-    else if (view == 2) t0 = ph.ticks * 0.5;
+    const double span = ph.ticks / juce::jmax (1.0, zoom);
+    t0 = juce::jlimit (0.0, (double) ph.ticks - span, start * ph.ticks);
+    t1 = t0 + span;
     return t1 > t0;
 }
 
@@ -324,8 +410,8 @@ juce::Rectangle<float> QuiltView::patchRect (const sq::Phrase& ph, const sq::Eve
     double t0, t1;
     tickRange (ph, t0, t1);
     const int n = juce::jmax (1, rows);
-    const float rowH = (float) getHeight() / n;
-    const float gx = (float) stripW + 12.0f, gw = (float) getWidth() - gx;
+    const float rowH = gridH() / n;
+    const float gx = gridX(), gw = (float) getWidth() - gx;
     const float x0 = gx + gw * (float) ((e.tick - t0) / (t1 - t0));
     const float w = juce::jmax (2.0f, gw * (float) (e.lenTicks / (t1 - t0)) - 2.0f);
     const float rh = rowH - 16.0f;
@@ -336,7 +422,7 @@ juce::Rectangle<float> QuiltView::patchRect (const sq::Phrase& ph, const sq::Eve
 
 const sq::Event* QuiltView::hit (const sq::Phrase& ph, juce::Point<float> p) const
 {
-    if (p.x < (float) stripW + 12.0f) return nullptr;
+    if (p.x < gridX() || p.y > gridH()) return nullptr;
     const sq::Event* best = nullptr;
     for (const auto& e : ph.events)
     {
@@ -353,8 +439,8 @@ void QuiltView::paint (juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     auto ph = proc.shownPhrase();
     const int n = juce::jmax (1, rows);
-    const float rowH = r.getHeight() / n;
-    const float gx = (float) stripW + 12.0f, gw = r.getWidth() - gx;
+    const float rowH = gridH() / n;
+    const float gx = gridX(), gw = r.getWidth() - gx;
 
     // 行の区切り（細い線）と、層の色の印
     for (int L = 0; L < n; ++L)
@@ -369,13 +455,13 @@ void QuiltView::paint (juce::Graphics& g)
     {
         g.setColour (dim);
         g.setFont (font (13.0f));
-        g.drawText ("Drop sounds on the left, then press ROLL", juce::Rectangle<float> (gx, 0, gw, r.getHeight()), juce::Justification::centred);
+        g.drawText ("Drop sounds on the left, then press ROLL", juce::Rectangle<float> (gx, 0, gw, gridH()), juce::Justification::centred);
         if (ph == nullptr || ph->ticks <= 0) return;
     }
     double t0, t1;
     tickRange (*ph, t0, t1);
     juce::Graphics::ScopedSaveState clipAll (g);
-    g.reduceClipRegion (juce::Rectangle<float> (gx - 1.0f, 0.0f, gw + 1.0f, r.getHeight()).toNearestInt());
+    g.reduceClipRegion (juce::Rectangle<float> (gx - 1.0f, 0.0f, gw + 1.0f, gridH()).toNearestInt());
 
     // 拍・小節の線
     const int steps = ph->steps();
@@ -523,6 +609,48 @@ void QuiltView::mouseDoubleClick (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+void TakeStrip::paint (juce::Graphics& g)
+{
+    const auto lay = proc.takeLayout();
+    int total = 0;
+    for (int b : lay) total += b;
+    auto r = getLocalBounds().toFloat();
+    auto lab = r.removeFromLeft ((float) labelW);
+    g.setColour (dim);
+    g.setFont (font (10.5f, true, 0.12f));
+    g.drawText ("TAKE", lab.withTrimmedLeft (12.0f), juce::Justification::centredLeft);
+    g.setColour (ink);
+    g.setFont (font (11.0f, true));
+    g.drawText (total > 0 ? juce::String (total) + (total == 1 ? " BAR" : " BARS") : juce::String ("-"),
+                lab.withTrimmedLeft (52.0f), juce::Justification::centredLeft);
+    if (total <= 0)
+    {
+        g.setColour (dim);
+        g.setFont (font (10.5f));
+        g.drawText ("every loop ENDLESS plays is kept here (DRAG WAV takes all of it)", r, juce::Justification::centredLeft);
+        return;
+    }
+    // 周ごとの升。幅は小節の数（256 小節まで）、いちばん右 = 今・次に鳴るもの
+    const float unit = r.getWidth() / (float) juce::jmax (total, 32);
+    float x = r.getX();
+    for (size_t i = 0; i < lay.size(); ++i)
+    {
+        const float w = unit * (float) lay[i];
+        auto cell = juce::Rectangle<float> (x, r.getY() + 3.0f, juce::jmax (1.0f, w - 2.0f), r.getHeight() - 6.0f);
+        const bool newest = i + 1 == lay.size();
+        g.setColour (newest ? ink : ink.withAlpha (i % 2 == 0 ? 0.22f : 0.32f));
+        g.fillRoundedRectangle (cell, 1.5f);
+        if (cell.getWidth() > 22.0f)
+        {
+            g.setColour (newest ? paper : ink.withAlpha (0.75f));
+            g.setFont (font (9.5f, true));
+            g.drawText (juce::String (lay[i]), cell, juce::Justification::centred);
+        }
+        x += w;
+    }
+}
+
+//==============================================================================
 void DragTile::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -550,8 +678,7 @@ ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p)
       gridSeg (*p.apvts.getParameter ("grid"), { "1/8", "1/16" }, "GRID"),
       modeSeg (*p.apvts.getParameter ("mode"), { "LOOP", "ENDLESS" }, "MODE", true),
       everySeg (*p.apvts.getParameter ("every"), { "1", "2", "4" }, "EVERY", true),
-      evolveSeg (*p.apvts.getParameter ("evolve"), { "1 LAYER", "ALL" }, "CHANGE", true),
-      viewSeg ({ "ALL", "1-4", "5-8" }, "VIEW", true)
+      evolveSeg (*p.apvts.getParameter ("evolve"), { "1 LAYER", "ALL" }, "CHANGE", true)
 {
     setLookAndFeel (&look);
 
@@ -644,13 +771,21 @@ ScrapQuiltEditor::ScrapQuiltEditor (ScrapQuiltProcessor& p)
     gridSeg.setTooltip ("The grid the scraps snap to");
     addAndMakeVisible (barsSeg);
     addAndMakeVisible (gridSeg);
-    modeSeg.titleW = 46; everySeg.titleW = 50; evolveSeg.titleW = 58; viewSeg.titleW = 40;
+    modeSeg.titleW = 46; everySeg.titleW = 50; evolveSeg.titleW = 58;
     modeSeg.setTooltip ("LOOP: repeat this phrase.  ENDLESS: keep rolling new ones at the top of the loop (layers on HOLD stay). Every roll goes into the history (back arrow).");
     everySeg.setTooltip ("ENDLESS: roll again every 1, 2 or 4 loops");
     evolveSeg.setTooltip ("ENDLESS: change one layer at a time (in turn), or all layers not on HOLD");
-    viewSeg.setTooltip ("Zoom the view to the first or second half");
-    viewSeg.onChange = [this] (int i) { quilt.view = i; quilt.repaint(); };
-    for (auto* sg : { &modeSeg, &everySeg, &evolveSeg, &viewSeg }) addAndMakeVisible (sg);
+    for (auto* sg : { &modeSeg, &everySeg, &evolveSeg }) addAndMakeVisible (sg);
+    // 1.4.0: ズーム（− ＋ ALL、⌘＋ホイール・ピンチでも）と横スクロール
+    zoomOutButton.setTooltip ("Zoom out (also: Cmd + mouse wheel, or pinch)");
+    zoomInButton.setTooltip ("Zoom in (also: Cmd + mouse wheel, or pinch). Scroll sideways with the wheel or the bar under the layers");
+    zoomAllButton.setTooltip ("Show the whole phrase");
+    zoomOutButton.onClick = [this] { quilt.setZoom (quilt.zoom / 2.0, 0.5); };
+    zoomInButton.onClick = [this] { quilt.setZoom (quilt.zoom * 2.0, 0.5); };
+    zoomAllButton.onClick = [this] { quilt.setZoom (1.0); };
+    for (auto* b : { &zoomOutButton, &zoomInButton, &zoomAllButton }) { b->getProperties().set ("sq", "plain"); addAndMakeVisible (b); }
+    quilt.onZoomChanged = [this] { resized(); };
+    addChildComponent (takeStrip);
 
     addAndMakeVisible (linkBar);
     addAndMakeVisible (presetBar);
@@ -722,8 +857,9 @@ void ScrapQuiltEditor::timerCallback()
             s.name.setText (nm.isEmpty() ? juce::String ("(empty)") : nm, juce::dontSendNotification);
             s.name.setColour (juce::Label::textColourId, nm.isEmpty() ? dim : ink);
             s.hold.setToggleState (processor.hold (L), juce::dontSendNotification);
-            for (juce::Component* c : { (juce::Component*) &s.name, (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.mute, (juce::Component*) &s.vol })
-                c->setVisible (L < cnt);
+            s.hold.setTooltip ("HOLD: keep this layer when you press ROLL" + (nm.isEmpty() ? juce::String() : "\n" + nm));
+            for (juce::Component* c : { (juce::Component*) &s.hold, (juce::Component*) &s.reroll, (juce::Component*) &s.mute, (juce::Component*) &s.vol })
+                c->setVisible (L < cnt);                        // 名前は resized で（行が低いと出さない）
         }
         quilt.rows = cnt;
         if (countChanged) resized();
@@ -735,11 +871,17 @@ void ScrapQuiltEditor::timerCallback()
         const bool endless = std::lround (processor.apvts.getRawParameterValue ("mode")->load()) == 1;
         everySeg.setVisible (endless);
         evolveSeg.setVisible (endless);
-        const int barsIdx = (int) std::lround (processor.apvts.getRawParameterValue ("bars")->load());
-        const bool zoomable = barsIdx >= 2;
-        viewSeg.setVisible (zoomable);
-        if (zoomable) viewSeg.setItems (barsIdx >= 3 ? juce::StringArray { "ALL", "1-4", "5-8" } : juce::StringArray { "ALL", "1-2", "3-4" });
-        else if (quilt.view != 0) { quilt.view = 0; viewSeg.setIndex (0); }
+        if (endless != takeStrip.isVisible()) { takeStrip.setVisible (endless); resized(); }
+        if (endless) takeStrip.repaint();
+        if (quilt.zoom > quilt.maxZoom()) quilt.setZoom (quilt.maxZoom());
+        zoomInButton.setEnabled (quilt.zoom < quilt.maxZoom() - 1.0e-6);
+        zoomOutButton.setEnabled (quilt.zoom > 1.0001);
+        zoomAllButton.setEnabled (quilt.zoom > 1.0001);
+    }
+    if (auto shownNow = processor.shownPhrase())
+    {
+        const double b = processor.playBeat.load();
+        if (b >= 0.0 && shownNow->beats() > 0.0) quilt.follow (b / shownNow->beats());
     }
     auto ph = processor.shownPhrase();
     dragTile.enabled = ph != nullptr && ! ph->events.empty();
@@ -783,11 +925,12 @@ void ScrapQuiltEditor::paint (juce::Graphics& g)
     g.setFont (font (10.5f, true, 0.12f));
     auto kb = keepButtons[0].getBounds();
     g.drawText ("KEEP", kb.getX() - 46, kb.getY(), 40, kb.getHeight(), juce::Justification::centredRight);
+    g.drawText ("ZOOM", zoomLabel, juce::Justification::centredLeft);
 
     // 細い区切り線
     g.setColour (hair);
     g.fillRect (0, headerH, getWidth(), 1);
-    g.fillRect (dividerX, headerH + 16, 1, getHeight() - footerH - headerH - 32);
+    g.fillRect (dividerX, headerH + 16, 1, controlsArea.getY() - 32 - headerH - 16);
     g.fillRect (controlsArea.getX(), controlsArea.getY() - 16, controlsArea.getWidth(), 1);
     g.fillRect (0, getHeight() - footerH, getWidth(), 1);
 }
@@ -809,45 +952,67 @@ void ScrapQuiltEditor::resized()
     newTakeButton.setBounds (top.removeFromRight (96).reduced (0, 3));
 
     const int bodyTop = headerH + 16, bodyBottom = getHeight() - footerH - 16;
-    bin.setBounds (24, bodyTop, 268, bodyBottom - bodyTop);
+    // 1.4.0: つまみ欄は左端から（素材入れの下の空きを使う）。素材入れはその上までで、中はスクロール
+    controlsArea = { 24, bodyBottom - 128, getWidth() - 48, 128 };
+    const int upperBottom = controlsArea.getY() - 32;
+    bin.setBounds (24, bodyTop, 268, upperBottom - bodyTop);
     dividerX = 308;
     const int qx = 324, qw = getWidth() - qx - 24;
-    controlsArea = { qx, bodyBottom - 128, qw, 128 };
-    // 層の表示の上の帯: MODE（と ENDLESS の設定）・VIEW
+    // 層の表示の上の帯: MODE（と ENDLESS の設定）・ZOOM
     {
         auto bar = juce::Rectangle<int> (qx, bodyTop, qw, 26);
         modeSeg.setBounds (bar.removeFromLeft (46 + 140)); bar.removeFromLeft (18);
         everySeg.setBounds (bar.removeFromLeft (50 + 90)); bar.removeFromLeft (18);
         evolveSeg.setBounds (bar.removeFromLeft (58 + 124));
-        viewSeg.setBounds (bar.removeFromRight (40 + 150));
+        zoomAllButton.setBounds (bar.removeFromRight (44)); bar.removeFromRight (4);
+        zoomInButton.setBounds (bar.removeFromRight (28)); bar.removeFromRight (2);
+        zoomOutButton.setBounds (bar.removeFromRight (28));
+        zoomLabel = bar.removeFromRight (44);
     }
     const int quiltTop = bodyTop + 40;
-    quilt.setBounds (qx, quiltTop, qw, controlsArea.getY() - 32 - quiltTop);
+    int quiltBottom = upperBottom;
+    if (takeStrip.isVisible())
+    {
+        takeStrip.labelW = quilt.stripW + 12;
+        takeStrip.setBounds (qx, quiltBottom - 22, qw, 22);
+        quiltBottom -= 30;
+    }
+    quilt.setBounds (qx, quiltTop, qw, quiltBottom - quiltTop);
 
-    // 層ごとの行
+    // 層ごとの行（1.4.0: 細い欄。高ければ 名前 / 音量 / ボタンの 3 段、低ければ名前を省いて 1 段）
     const int n = juce::jmax (1, quilt.rows);
-    const float rowH = quilt.getHeight() / (float) n;
+    const float rowH = quilt.gridH() / (float) n;
     for (int L = 0; L < sq::maxLayers; ++L)
     {
         auto& s = strips[L];
-        auto row = juce::Rectangle<int> (qx + 12, quiltTop + (int) (L * rowH), quilt.stripW - 12, (int) rowH).reduced (0, 6);
-        if (row.getHeight() >= 46)
+        auto row = juce::Rectangle<int> (qx + 12, quiltTop + (int) (L * rowH), quilt.stripW - 12, (int) rowH).reduced (0, 5);
+        const bool showName = row.getHeight() >= 40;
+        s.name.setVisible (showName && L < n);
+        if (row.getHeight() >= 62)
         {
-            s.name.setBounds (row.removeFromTop (20));
-            auto lower = row.removeFromBottom (24);
+            s.name.setBounds (row.removeFromTop (18));
+            auto lower = row.removeFromBottom (22);
             s.hold.setBounds (lower.removeFromLeft (44)); lower.removeFromLeft (2);
             s.reroll.setBounds (lower.removeFromLeft (26)); lower.removeFromLeft (2);
-            s.mute.setBounds (lower.removeFromLeft (24)); lower.removeFromLeft (10);
-            s.vol.setBounds (lower);
+            s.mute.setBounds (lower.removeFromLeft (24));
+            s.vol.setBounds (row.withSizeKeepingCentre (row.getWidth(), juce::jmin (22, row.getHeight())));
+        }
+        else if (showName)
+        {
+            s.name.setBounds (row.removeFromTop (16));
+            auto line = row.withSizeKeepingCentre (row.getWidth(), juce::jmin (22, row.getHeight()));
+            s.hold.setBounds (line.removeFromLeft (40)); line.removeFromLeft (2);
+            s.reroll.setBounds (line.removeFromLeft (22)); line.removeFromLeft (2);
+            s.mute.setBounds (line.removeFromLeft (22)); line.removeFromLeft (6);
+            s.vol.setBounds (line);
         }
         else
         {
-            auto line1 = row.withSizeKeepingCentre (row.getWidth(), juce::jmin (24, row.getHeight()));
-            s.vol.setBounds (line1.removeFromRight (64)); line1.removeFromRight (4);
-            s.mute.setBounds (line1.removeFromRight (22));
-            s.reroll.setBounds (line1.removeFromRight (24));
-            s.hold.setBounds (line1.removeFromRight (40)); line1.removeFromRight (4);
-            s.name.setBounds (line1);
+            auto line = row.withSizeKeepingCentre (row.getWidth(), juce::jmin (22, row.getHeight()));
+            s.hold.setBounds (line.removeFromLeft (40)); line.removeFromLeft (2);
+            s.reroll.setBounds (line.removeFromLeft (22)); line.removeFromLeft (2);
+            s.mute.setBounds (line.removeFromLeft (22)); line.removeFromLeft (6);
+            s.vol.setBounds (line);
         }
     }
 

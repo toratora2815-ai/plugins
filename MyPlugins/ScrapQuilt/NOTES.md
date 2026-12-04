@@ -63,3 +63,8 @@ New Phrase（旧 Scrap Quilt、フォルダ ScrapQuilt）… 素材入れに放�
   - DSP 検査係の 1 回目「直してから」で直した: swapAt は切り捨て（四捨五入だと周の頭の 1 拍目が約半分抜けた）/ evolve の種と 1 LAYER の層の選び方に候補の層の今の seed（uint64 の mix）を混ぜる（サイクルで毎周変わり、同じ層ばかりにならない）/
     周の頭を待つ pending があるうちの作り直しは pendingAt を引き継ぐ（前倒しにしない）/ 0 サンプルのブロックはすぐ return / 書き出しは 20 分を超えたら頭の周から落とす・同じ中身なら前のファイルを使い回す /
     引き直しの頼みは素材の読み込みより先、building は exchange より先。検査のテストは build/sqinspect。2 回目「渡してよい」
+- 1.4.0（2026-12-04）Figma で画面の相談（ファイル「New Phrase UI」、相談点 7 つ）→ 本人: 上の 2 段・つまみ欄・色はそのまま、次の 4 つを:
+  - 層の左の欄 236 → 160 px（行が 62 px 以上 = 名前 / 音量 / ボタンの 3 段、40 以上 = 名前 + 1 段、それより低い = 名前なし。名前は HOLD のツールチップに）
+  - VIEW（全部・前半・後半）をやめて ZOOM − + ALL と横スクロール（QuiltView.zoom / start、ScrollBar、⌘ホイール・ピンチ、maxZoom = max(2, 小節数)、再生位置を follow、手でスクロールしたら 2.5 秒は追わない）
+  - つまみ欄を左端から（controlsArea x = 24）、素材入れはその上まで（ListBox がスクロール）
+  - TAKE の帯（TakeStrip、processor.takeLayout() = 周ごとの小節数。ENDLESS のときだけ層の下に 22 px）

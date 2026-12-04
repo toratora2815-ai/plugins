@@ -463,6 +463,14 @@ int ScrapQuiltProcessor::takeBars() const
     return b;
 }
 
+std::vector<int> ScrapQuiltProcessor::takeLayout() const
+{
+    const juce::ScopedLock sl (stateLock);
+    std::vector<int> v;
+    for (auto& t : take) if (t.ph != nullptr) v.push_back (t.ph->bars * t.loops);
+    return v;
+}
+
 void ScrapQuiltProcessor::newTake()
 {
     {

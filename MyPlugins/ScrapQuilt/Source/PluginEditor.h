@@ -96,20 +96,35 @@ struct LayerStrip
 };
 
 // 真ん中: 層ごとの升目と音の片
-class QuiltView : public juce::Component
+class QuiltView : public juce::Component, private juce::ScrollBar::Listener
 {
 public:
-    explicit QuiltView (ScrapQuiltProcessor& p) : proc (p) {}
+    explicit QuiltView (ScrapQuiltProcessor& p);
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scale) override;
+    void resized() override;
     int rows = 4;
-    int stripW = 236;
-    int view = 0;   // 0 全部 / 1 前半 / 2 後半
+    int stripW = 160;   // 1.4.0: 236 → 160（本人「層の左の欄は細く」）
+    // 1.4.0: 横スクロール＋ズーム（VIEW の代わり）。zoom 1 = 全部、start = 見えている頭（フレーズの割合 0〜1）
+    double zoom = 1.0, start = 0.0;
+    double maxZoom() const;
+    void setZoom (double z, double anchorFrac = 0.0);   // anchorFrac: 画面の中のどこ（0〜1）を止めて拡大するか
+    void follow (double beatFrac);                      // 再生位置が見えている所の外に出たら、ページをめくる
+    static constexpr int scrollH = 10;
+    float gridX() const { return (float) stripW + 12.0f; }
+    float gridH() const { return (float) getHeight() - (zoom > 1.0001 ? (float) scrollH + 4.0f : 0.0f); }
+    std::function<void()> onZoomChanged;
 private:
+    void scrollBarMoved (juce::ScrollBar*, double newRangeStart) override;
+    void syncBar();
+    juce::ScrollBar bar { false };
+    double lastUserScrollMs = -1.0e9;
     // 片の場所（paint と当たり判定で同じ計算）
     juce::Rectangle<float> patchRect (const sq::Phrase& ph, const sq::Event& e) const;
     bool tickRange (const sq::Phrase& ph, double& t0, double& t1) const;
@@ -121,6 +136,17 @@ private:
     sq::Move dragStart;
     juce::String dragLabel;
     juce::Point<float> labelAt;
+};
+
+// ENDLESS のテイク: 鳴った周を左から順に小さな升で（幅は小節の数）
+class TakeStrip : public juce::Component
+{
+public:
+    explicit TakeStrip (ScrapQuiltProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    int labelW = 160;
+private:
+    ScrapQuiltProcessor& proc;
 };
 
 // ドラッグで Logic へ出すタイル
@@ -175,10 +201,13 @@ private:
     juce::TextButton keepButtons[ScrapQuiltProcessor::numKeeps];
     juce::TextButton auditionButton { "PLAY WHILE STOPPED" };
     juce::TextButton newTakeButton { "NEW TAKE" };
+    juce::TextButton zoomOutButton { juce::String::fromUTF8 ("\xe2\x88\x92") }, zoomInButton { "+" }, zoomAllButton { "ALL" };
+    TakeStrip takeStrip { processor };
     DragTile dragTile;
 
     LineSlider density, chop, pitch, chaos, count, transpose, level;
-    Segments barsSeg, gridSeg, modeSeg, everySeg, evolveSeg, viewSeg;
+    Segments barsSeg, gridSeg, modeSeg, everySeg, evolveSeg;
+    juce::Rectangle<int> zoomLabel;
 
     plink::LinkBar linkBar { processor.apvts, sqcol::ink, sqcol::paper2, sqcol::ink };
     myp::PresetBar presetBar { processor.myPresets, sqcol::ink, sqcol::paper2, sqcol::ink };
