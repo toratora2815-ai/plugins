@@ -12,7 +12,8 @@ namespace sqcol
                                                 juce::Colour (0xff98a768), juce::Colour (0xffc78598), juce::Colour (0xff6c8fb4), juce::Colour (0xffab9476) };
     inline juce::Font font (float h, bool bold = false, float kern = 0.0f)
     {
-        return juce::Font (juce::FontOptions ("Avenir Next", bold ? "Demi Bold" : "Medium", h).withKerningFactor (kern));
+        // 1.3.0: 本人「文字が見にくい」→ 全部の文字を 1.18 倍に
+        return juce::Font (juce::FontOptions ("Avenir Next", bold ? "Demi Bold" : "Medium", h * 1.18f).withKerningFactor (kern));
     }
 }
 
@@ -45,15 +46,22 @@ public:
 class Segments : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    Segments (juce::RangedAudioParameter& p, const juce::StringArray& labels, const juce::String& title);
+    Segments (juce::RangedAudioParameter& p, const juce::StringArray& labels, const juce::String& title, bool titleLeft = false);
+    Segments (const juce::StringArray& labels, const juce::String& title, bool titleLeft = false);   // つまみにつながない（表示の切り替え）
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void setItems (const juce::StringArray& labels) { if (labels != items) { items = labels; repaint(); } }
+    int getIndex() const { return index; }
+    void setIndex (int i) { index = juce::jlimit (0, items.size() - 1, i); repaint(); }
+    std::function<void (int)> onChange;
+    int titleW = 0;   // 名前を左に置くときの幅
 private:
     juce::Rectangle<float> cell (int i) const;
     juce::StringArray items;
     juce::String title;
+    bool left = false;
     int index = 0;
-    juce::ParameterAttachment att;
+    std::unique_ptr<juce::ParameterAttachment> att;
 };
 
 // 左の素材入れ（ドロップ・試聴・✕ で外す）
@@ -93,10 +101,26 @@ class QuiltView : public juce::Component
 public:
     explicit QuiltView (ScrapQuiltProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     int rows = 4;
     int stripW = 236;
+    int view = 0;   // 0 全部 / 1 前半 / 2 後半
 private:
+    // 片の場所（paint と当たり判定で同じ計算）
+    juce::Rectangle<float> patchRect (const sq::Phrase& ph, const sq::Event& e) const;
+    bool tickRange (const sq::Phrase& ph, double& t0, double& t1) const;
+    const sq::Event* hit (const sq::Phrase& ph, juce::Point<float> p) const;
     ScrapQuiltProcessor& proc;
+    sq::PhrasePtr dragPhrase;
+    int dragLayer = -1, dragOrig = 0;
+    bool dragSrc = false;
+    sq::Move dragStart;
+    juce::String dragLabel;
+    juce::Point<float> labelAt;
 };
 
 // ドラッグで Logic へ出すタイル
@@ -150,10 +174,11 @@ private:
     juce::TextButton rollButton { "ROLL" }, backButton { juce::String::fromUTF8 ("\xe2\x97\x80") }, fwdButton { juce::String::fromUTF8 ("\xe2\x96\xb6") };
     juce::TextButton keepButtons[ScrapQuiltProcessor::numKeeps];
     juce::TextButton auditionButton { "PLAY WHILE STOPPED" };
+    juce::TextButton newTakeButton { "NEW TAKE" };
     DragTile dragTile;
 
     LineSlider density, chop, pitch, chaos, count, transpose, level;
-    Segments barsSeg, gridSeg;
+    Segments barsSeg, gridSeg, modeSeg, everySeg, evolveSeg, viewSeg;
 
     plink::LinkBar linkBar { processor.apvts, sqcol::ink, sqcol::paper2, sqcol::ink };
     myp::PresetBar presetBar { processor.myPresets, sqcol::ink, sqcol::paper2, sqcol::ink };

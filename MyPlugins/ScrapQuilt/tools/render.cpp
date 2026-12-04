@@ -198,6 +198,61 @@ int main (int argc, char** argv)
         check (pl.activeVoices() == 0 && playing == 0, "voices end after stop");
     }
 
+    // 1.3.0: 8 小節 = 前半 4 小節を後半で少し崩して繰り返す。後半の頭 3 小節は前半と多く同じ、最後の 1 小節はいつも崩す
+    {
+        Params p8 = p; p8.bars = 8; p8.count = 1; p8.density = 0.6f;
+        LayerPlan one[maxLayers]; one[0] = lay[1];
+        auto x = build (one, p8);
+        const int half = x->ticks / 2, bar = x->ticks / 8;
+        int firstHalf = 0, copied = 0;
+        for (auto& e : x->events) if (e.tick < 3 * bar) ++firstHalf;
+        for (auto& e : x->events)
+            if (e.tick < 3 * bar)
+                for (auto& f : x->events) if (f.tick == e.tick + half && f.src == e.src && f.semis == e.semis) { ++copied; break; }
+        std::printf ("8 bars: %zu events, %d in bars 1-3, %d of them repeat in bars 5-7\n", x->events.size(), firstHalf, copied);
+        check (x->ticks == 8 * 16 * ticksPerStep, "8 bars: length");
+        check (firstHalf > 0 && copied * 10 >= firstHalf * 4 && copied < firstHalf, "8 bars: second half repeats the first half, with changes");
+        auto rr = run (x, fs, 120, 2);
+        check (rr.nans == 0 && rr.peak <= 1.0 && rr.rms > 0.01, "8 bars: plays safely");
+    }
+
+    // 片の編集: 鳴る位置（tick）と素材の鳴らし始め（秒）。ほかの片は変わらない・端で止まる
+    {
+        LayerPlan one[maxLayers]; one[0] = lay[2];
+        Params p1 = p; p1.count = 1; p1.chaos = 0;
+        auto base = build (one, p1);
+        Moves mv;
+        const auto& e0 = base->events[0];
+        const auto& e1 = base->events[base->events.size() > 1 ? 1 : 0];
+        mv[e0.origTick] = { 5, 0.0f };
+        mv[e1.origTick] = { 0, 0.010f };
+        mv[999999] = { 3, 0.0f };                       // 無い片 → 何もしない
+        one[0].moves = &mv;
+        auto x = build (one, p1);
+        bool okT = false, okS = false, othersSame = true;
+        for (auto& e : x->events)
+        {
+            if (e.origTick == e0.origTick) okT = e.tick == std::min (e0.origTick + 5, x->ticks - 1) && e.edited;
+            if (e.origTick == e1.origTick && &e1 != &e0) okS = e.src == e1.src + (long) std::lround (0.010 * one[0].sample->fs) && e.tick == e1.tick;
+            if (e.origTick != e0.origTick && e.origTick != e1.origTick)
+            {
+                bool found = false;
+                for (auto& b : base->events) if (b.origTick == e.origTick) found = b.tick == e.tick && b.src == e.src;
+                othersSame = othersSame && found;
+            }
+        }
+        check (okT, "move: timing shift");
+        check (okS || base->events.size() < 2, "move: start-in-sample shift");
+        check (othersSame, "move: other pieces unchanged");
+        Moves far; far[e0.origTick] = { -100000, -100.0f }; one[0].moves = &far;
+        auto y = build (one, p1);
+        bool inRange = true;
+        for (auto& e : y->events) inRange = inRange && e.tick >= 0 && e.tick < y->ticks && e.src >= 0 && e.src < one[0].sample->length();
+        check (inRange, "move: clamped to the phrase and the sample");
+        auto rr = run (y, fs, 120, 2);
+        check (rr.nans == 0 && rr.peak <= 1.0, "move: plays safely");
+    }
+
     if (argc > 1)
     {
         FILE* f = std::fopen (argv[1], "wb");

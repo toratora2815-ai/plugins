@@ -4,6 +4,7 @@
 //  - build   … 層ごとの「素材・種（seed）」とつまみから、フレーズ（いつ・どの素材のどこを・何拍鳴らすか）を作る
 //  - Player  … フレーズを曲の位置（拍）に合わせて鳴らす。オフライン書き出しでも同じものを使う
 #include <vector>
+#include <map>
 #include <memory>
 #include <atomic>
 #include <cmath>
@@ -181,7 +182,7 @@ namespace sq
     struct Params
     {
         int count = 4;            // 鳴らす層の数 1〜8
-        int bars = 2;             // 1 / 2 / 4
+        int bars = 2;             // 1 / 2 / 4 / 8
         int stepsPerBeat = 4;     // 2 = 1/8、4 = 1/16
         float density = 0.5f;     // 0〜1
         float chop = 0.4f;        // 0 = 長く、1 = 短く刻む
@@ -192,10 +193,12 @@ namespace sq
     struct Event
     {
         int tick = 0, lenTicks = 12, layer = 0;
+        int origTick = 0;         // 動かす前の位置（画面で動かした分は「層・origTick → ずれ」で覚える）
         long src = 0;             // 素材のどこから
         float semis = 0.0f;
         bool reverse = false;
         bool repeat = false;      // 繰り返しの 2 回目以降（表示用）
+        bool edited = false;      // 画面で動かした片（表示用）
     };
 
     struct Phrase
@@ -209,7 +212,11 @@ namespace sq
     };
     using PhrasePtr = std::shared_ptr<const Phrase>;
 
-    struct LayerPlan { SamplePtr sample; uint32_t seed = 1; };
+    // 画面で動かした片: dt = 鳴る位置のずれ（tick）、ds = 素材の中の鳴らし始めのずれ（秒）
+    struct Move { int dt = 0; float ds = 0.0f; bool empty() const { return dt == 0 && std::abs (ds) < 1.0e-5f; } };
+    using Moves = std::map<int, Move>;   // 元の tick → ずれ
+    // keep = HOLD の層。低音どうしが重なるときは、HOLD の層の音を先に残す（ほかの層を引き直しても消えない）
+    struct LayerPlan { SamplePtr sample; uint32_t seed = 1; const Moves* moves = nullptr; bool keep = false; };
 
     inline PhrasePtr build (const LayerPlan* layers, const Params& p)
     {
@@ -223,6 +230,7 @@ namespace sq
         const float dScale = std::min (1.0f, 2.0f / std::sqrt ((float) ph->count));
         const float d = std::clamp (p.density, 0.0f, 1.0f);
         std::vector<Event> all;
+        std::vector<std::vector<Event>> perLayer ((size_t) maxLayers);
 
         for (int L = 0; L < ph->count; ++L)
         {
@@ -232,6 +240,9 @@ namespace sq
             const Sample& s = *lp.sample;
             const uint32_t seed = lp.seed;
 
+            // 1 層ぶんの音を S 升に並べる（8 小節は 4 小節を 2 つ作って組み合わせる）
+            auto gen = [&] (const uint32_t seed, const int S) -> std::vector<Event>
+            {
             // 層ごとの並び方: 0 ばらまき / 1 一定の間隔 / 2 かたまり
             const int style = (int) (rnd (seed, 0, 99) * 3.0);
             const int period = p.stepsPerBeat >= 4 ? 2 + (int) (rnd (seed, 0, 98) * 3.0) : 2;
@@ -285,24 +296,62 @@ namespace sq
                     }
                 }
             }
+            return ev;
+            };
+
+            std::vector<Event> ev;
+            if (p.bars >= 8)
+            {
+                // 8 小節: 前半 4 小節を、後半で拍ごとに少しだけ崩して繰り返す（最後の 1 小節はいつも崩す＝つなぎ）
+                const int Sh = S / 2, spb = p.stepsPerBeat, beatsHalf = Sh / spb;
+                const auto A = gen (seed, Sh);
+                const auto B = gen (seed * 2654435761u + 0x5bd1e995u, Sh);
+                const double vary = 0.15 + 0.35 * std::clamp ((double) p.chaos, 0.0, 1.0);
+                std::vector<char> varied ((size_t) beatsHalf, 0);
+                for (int c = 0; c < beatsHalf; ++c) varied[(size_t) c] = (c >= beatsHalf - 4 || rnd (seed, c, 21) < vary) ? 1 : 0;
+                const int halfTicks = Sh * ticksPerStep;
+                auto beatOf = [&] (const Event& e) { return std::clamp (e.tick / (spb * ticksPerStep), 0, beatsHalf - 1); };
+                ev = A;
+                for (auto e : A) if (! varied[(size_t) beatOf (e)]) { e.tick += halfTicks; ev.push_back (e); }
+                for (auto e : B) if (varied[(size_t) beatOf (e)])   { e.tick += halfTicks; ev.push_back (e); }
+            }
+            else ev = gen (seed, S);
+            for (auto& e : ev) e.origTick = e.tick;
+            if (lp.moves != nullptr && ! lp.moves->empty())
+                for (auto& e : ev)
+                {
+                    auto it = lp.moves->find (e.origTick);
+                    if (it == lp.moves->end()) continue;
+                    e.edited = true;
+                    e.tick = std::clamp (e.tick + it->second.dt, 0, ph->ticks - 1);
+                    e.lenTicks = std::min (e.lenTicks, ph->ticks - e.tick);
+                    e.src = std::clamp (e.src + (long) std::lround (it->second.ds * s.fs), 0L, std::max (0L, s.length() - 32));
+                }
             std::stable_sort (ev.begin(), ev.end(), [] (const Event& a, const Event& b) { return a.tick < b.tick; });
             // 1 層は 1 音ずつ（次の音で前の音を切る）
             for (size_t k = 0; k + 1 < ev.size(); ++k)
                 ev[k].lenTicks = std::min (ev[k].lenTicks, ev[k + 1].tick - ev[k].tick);
-            // 低音の素材は、ほかの低音の層と重ならない音だけ
-            for (auto& e : ev)
-            {
-                if (e.lenTicks <= 0) continue;
-                if (s.bassy)
-                {
-                    bool clash = false;
-                    for (int t = e.tick; t < e.tick + e.lenTicks && ! clash; ++t) clash = bassBusy[(size_t) t] != 0;
-                    if (clash) continue;
-                    for (int t = e.tick; t < e.tick + e.lenTicks; ++t) bassBusy[(size_t) t] = 1;
-                }
-                all.push_back (e);
-            }
+            perLayer[(size_t) L] = std::move (ev);
         }
+        // 低音の素材は、ほかの低音の層と重ならない音だけ（HOLD の層 → 番号の若い層の順に場所を取る）
+        for (int pass = 0; pass < 2; ++pass)
+            for (int L = 0; L < ph->count; ++L)
+            {
+                if (layers[L].keep != (pass == 0)) continue;
+                const bool bassy = ph->sample[L] != nullptr && ph->sample[L]->bassy;
+                for (auto& e : perLayer[(size_t) L])
+                {
+                    if (e.lenTicks <= 0) continue;
+                    if (bassy)
+                    {
+                        bool clash = false;
+                        for (int t = e.tick; t < e.tick + e.lenTicks && ! clash; ++t) clash = bassBusy[(size_t) t] != 0;
+                        if (clash) continue;
+                        for (int t = e.tick; t < e.tick + e.lenTicks; ++t) bassBusy[(size_t) t] = 1;
+                    }
+                    all.push_back (e);
+                }
+            }
         std::stable_sort (all.begin(), all.end(), [] (const Event& a, const Event& b) { return a.tick < b.tick; });
         ph->events = std::move (all);
         for (int i = 0; i < (int) ph->events.size(); ++i) ph->at[(size_t) ph->events[(size_t) i].tick].push_back (i);

@@ -52,3 +52,14 @@ New Phrase（旧 Scrap Quilt、フォルダ ScrapQuilt）… 素材入れに放�
 - 1.0.1（2026-12-03）右下の LENGTH・GRID の箱が画面の右にはみ出して LEVEL に重なっていたのを直した（箱の幅を先に取ってから、つまみを並べる）。画面の確認は build/sqsnap（コミットしない）
 - 1.1.0（2026-12-03）画面を作り直した（本人「洗練されてない、参考の方が洗練されてる」）。生成りの地に墨色・細い線・色は層の布の色と朱色だけ、Avenir Next。つまみは細い線（LineSlider）、LENGTH・GRID は文字の切り替え（Segments、名前は BARS・GRID）、逆再生の片は斜線。参考の輪の表示・等幅の小文字・並びはまねしていない。音の処理は変えていない
 - 1.2.0（2026-12-03）名前を New Phrase に（本人「名前をニューフレーズにして」）。PRODUCT_NAME・画面の題名・書き出し先 ~/Music/New Phrase だけ変えた。コード Sqlt、フォルダ・ターゲット・zip 名 ScrapQuilt、プリセットのフォルダ名 "ScrapQuilt"、Plugin Link Kind 28 はそのまま（曲・プリセットがそのまま開ける）
+- 1.3.0（2026-12-04）本人「2 小節は短い、8 小節は欲しい・無限生成がほしい・棒をドラッグして開始を動かしたい・文字が小さい」→ ミックスエンジニア係「形を変えれば価値あり」→ 本人が選んだ形で:
+  - BARS に 8（パラメーターの選択肢を足した。保存は番号なので前の曲は同じ長さで開く）。8 小節は gen を 4 小節で 2 回（種 seed と seed*2654435761+0x5bd1e995）、後半は拍ごとに前半の写し / 別の種、確率 0.15+0.35×CHAOS、最後の 1 小節はいつも別
+  - MODE LOOP / ENDLESS（ID mode、every 1/2/4、evolve 1 LAYER / ALL、版のヒント 2）。周の頭の 1 拍前に evolveReqPpq → 裏の evolve(at)（種 = midiSeedBase ^ 位置、1 LAYER は周の番号で HOLD 以外を順番）→ publish(ph, at)。
+    オーディオは位置のあとで受け取り、swapAt でブロックを分けて周の頭ちょうどに切り替え。外したフレーズは outgoing → 次のブロックで retired（オーディオで最後の参照を落とさない）。巻き戻し・サイクルは待たずに切り替え、lastEvolveAsked を戻す
+  - ENDLESS のテイク（take、鳴った順に phrase と周の数。最大 256 小節、曲には保存しない。mode を変えたら空に、NEW TAKE で空に）。exportWav は take を順に鳴らして少しずつ書く（最後の 1 周を先に鳴らして捨てる）。ENDLESS の途中のつまみ・片の変更は take の最後に反映
+  - 片の編集: LayerState.moves（元の tick → dt tick・ds 秒、Event.origTick / edited）。ドラッグ = 鳴る位置、Option = 素材の鳴らし始め、ダブルクリックで戻す、動かした層は自動で HOLD。保存は LAYERS の L の "m"。ROLL・↻ でその層の分は消え、bars・grid を変えたら全部消す
+  - 低音の重なり除けは HOLD の層 → 番号の若い層の順（LayerPlan.keep。ENDLESS で HOLD の低音が消えないように）
+  - 画面: 文字を全部 1.18 倍、層の表示の上に MODE / EVERY / CHANGE / VIEW（全部・前半・後半）、上の帯に NEW TAKE、DRAG WAV にテイクの小節数
+  - DSP 検査係の 1 回目「直してから」で直した: swapAt は切り捨て（四捨五入だと周の頭の 1 拍目が約半分抜けた）/ evolve の種と 1 LAYER の層の選び方に候補の層の今の seed（uint64 の mix）を混ぜる（サイクルで毎周変わり、同じ層ばかりにならない）/
+    周の頭を待つ pending があるうちの作り直しは pendingAt を引き継ぐ（前倒しにしない）/ 0 サンプルのブロックはすぐ return / 書き出しは 20 分を超えたら頭の周から落とす・同じ中身なら前のファイルを使い回す /
+    引き直しの頼みは素材の読み込みより先、building は exchange より先。検査のテストは build/sqinspect。2 回目「渡してよい」

@@ -69,6 +69,9 @@ public:
     void roll (juce::int64 seed = 0);                      // HOLD 以外の層を引き直す（seed 0 = でたらめ。MIDI からは位置で決まる種）
     void rollLayer (int layer);
     void setHold (int layer, bool on);
+    // 片の編集（画面から）。動かした層は自動で HOLD にする（ROLL・ENDLESS で消えないように）
+    void setMove (int layer, int origTick, sq::Move m);
+    sq::Move getMove (int layer, int origTick) const;
     bool hold (int layer) const { const juce::ScopedLock sl (stateLock); return holds[(size_t) layer]; }
     juce::String layerName (int layer) const;
     bool canBack() const, canForward() const;
@@ -82,9 +85,15 @@ public:
     std::atomic<int> version { 0 };                        // 素材入れ・層・KEEP が変わったら増える
     std::atomic<bool> audition { false };                  // 止まっている間も自分の時計で鳴らす
     juce::String takeMessage();
+    double bpm() const { return lastBpm.load(); }
 
     //== 書き出し（~/Music/New Phrase）==
-    juce::File exportWav();
+    juce::File exportWav();                                // LOOP = 今のフレーズ 1 周 / ENDLESS = テイク全部
+
+    //== ENDLESS のテイク（鳴った周を順番に全部残す。曲には保存しない）==
+    bool endless() const { return std::lround (pMode->load()) == 1; }
+    int takeBars() const;
+    void newTake();
 
     static const juce::StringArray& structIds();           // 変えるとフレーズを作り直す
 
@@ -92,13 +101,14 @@ private:
     void parameterChanged (const juce::String&, float) override;
     void run() override;
 
-    struct LayerState { juce::String path; uint32_t seed = 1; };
+    struct LayerState { juce::String path; uint32_t seed = 1; sq::Moves moves; };
     using Roll = std::array<LayerState, sq::maxLayers>;
     struct Keep { bool used = false; Roll roll; std::array<float, 7> values {}; };
 
     sq::Params currentParams() const;
-    void rebuild();                                        // stateLock の中で呼ぶ
-    void publish (sq::PhrasePtr);
+    void rebuild (double at = -1.0e9);                     // stateLock の中で呼ぶ。at = 切り替える拍（ENDLESS の周の頭）
+    void publish (sq::PhrasePtr, double at = -1.0e9);
+    void evolve (double at);                               // ENDLESS: 周の頭で HOLD 以外を引き直す
     juce::String pickPath (int layer, juce::Random&) const;
     void pushHistory();
     void applyRoll (const Roll&);
@@ -124,15 +134,24 @@ private:
     std::array<Keep, numKeeps> keeps;
     juce::Random rng;
     juce::String previewPath, message;
+    struct TakeEntry { sq::PhrasePtr ph; int loops = 1; };
+    std::vector<TakeEntry> take;                           // ENDLESS で鳴った順（最後 = 今鳴っているもの）
+    static constexpr int maxTakeBars = 256;
+    // DRAG WAV の使い回し（メッセージスレッドだけで使う）
+    juce::String lastExportKey;
+    juce::File lastExportFile;
+    std::vector<std::pair<std::weak_ptr<const sq::Phrase>, int>> lastExportSeq;
     juce::StringArray addQueue;                            // 画面から入れたパス（フォルダの中を探すのは裏のスレッド）
     juce::int64 midiSeedBase = 0;                          // MIDI の ROLL の種の元（曲に保存。同じ位置の C1 は同じ結果）
     std::shared_ptr<std::atomic<bool>> alive { std::make_shared<std::atomic<bool>> (true) };
-    std::atomic<bool> dirty { true }, building { false }, paramsPending { false };
+    std::atomic<bool> dirty { true }, building { false }, paramsPending { false }, clearMovesReq { false }, clearTakeReq { false };
 
     // できたフレーズの受け渡し（オーディオは tryLock だけ。古いものは裏のスレッドで捨てる）
     juce::SpinLock pubLock;
     sq::PhrasePtr pending, retired;
     bool hasPending = false;
+    double pendingAt = -1.0e9;                             // この拍で切り替える（-1e9 = すぐ）
+    sq::PhrasePtr outgoing;                                // 外したフレーズ（オーディオで捨てないよう、次のブロックで retired へ）
     sq::SamplePtr previewPending, audioPreview, retiredPreview;   // 試聴の素材も同じ受け渡し
     int previewPendingCmd = 0;                                    // 1 鳴らす / 2 止める
     sq::PhrasePtr audioPhrase;
@@ -147,6 +166,8 @@ private:
     bool wasRunning = false, wasAudition = false;
     std::atomic<bool> killReq { false };
     std::atomic<double> rollReqPpq { -1.0e9 };             // MIDI の ROLL（その拍の位置。なければ -1e9）
+    std::atomic<double> evolveReqPpq { -1.0e9 };           // ENDLESS: 次の周の頭（その拍で切り替える）
+    double lastEvolveAsked = -1.0e9;
     std::atomic<int> recallReq { -1 };
     juce::SmoothedValue<float> masterSm;
     std::vector<float> bufL, bufR;
@@ -155,6 +176,9 @@ private:
     std::atomic<float>* pLevel = nullptr;
     std::atomic<float>* pTranspose = nullptr;
     std::atomic<float>* pCount = nullptr;
+    std::atomic<float>* pMode = nullptr;
+    std::atomic<float>* pEvery = nullptr;
+    std::atomic<float>* pEvolve = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScrapQuiltProcessor)
 };
