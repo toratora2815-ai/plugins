@@ -15,7 +15,9 @@ public:
     ScrapQuiltProcessor();
     ~ScrapQuiltProcessor() override;
 
-    static constexpr int maxPool = 8;           // 素材の数（1.5.0: 素材入れの欄をなくし、層の左で扱う。本人「8 個を超えることはない」）
+    // 1.6.0: 素材の数は無制限（本人「超えたくなった時に超えれないの不便すぎる」）。フォルダを落としたときだけ、1 つのフォルダから頭の 64 個
+    static constexpr int maxFolderFiles = 64;
+    static uint64_t bit (int L) { return (uint64_t) 1 << L; }
     static constexpr double maxSeconds = 20.0;  // 1 つの素材の頭から読む長さ
     static constexpr int numKeeps = 4;
     static constexpr int noteRoll = 36;         // C1 = ROLL、C#1〜E1 = KEEP 1〜4 を呼ぶ
@@ -56,19 +58,19 @@ public:
         int state = 0;              // 0 読み込み中 / 1 OK / 2 読めない
         double seconds = 0.0;
         bool bassy = false;
-        int usedBy = 0;             // 使っている層（ビット）
+        uint64_t usedBy = 0;        // 使っている層（ビット）
     };
     void addFiles (const juce::StringArray& paths);       // フォルダなら中の音を全部
     void removeFromPool (const juce::String& path);
     void clearPool();
     std::vector<PoolItem> poolSnapshot() const;
     void previewPool (const juce::String& path);           // 空なら止める
-    // 1.5.0: 層の行に落とした素材をその層へ（いっぱいなら、その層の今の素材と入れ替え）。層の素材を出す
+    // 1.5.0: 層の行に落とした素材をその層へ。層の素材を出す
     void addFileToLayer (int layer, const juce::String& path);
     void removeLayerSample (int layer);
     juce::String layerPath (int layer) const { const juce::ScopedLock sl (stateLock); return layers[(size_t) juce::jlimit (0, sq::maxLayers - 1, layer)].path; }
     int poolSize() const { const juce::ScopedLock sl (stateLock); return poolPaths.size(); }
-    std::atomic<int> soloMask { 0 };                        // S（ソロ）: 立っている層だけ鳴らす（曲には保存しない）
+    std::atomic<uint64_t> soloMask { 0 };                        // S（ソロ）: 立っている層だけ鳴らす（曲には保存しない）
     juce::String previewing() const { const juce::ScopedLock sl (stateLock); return previewPath; }
 
     //== 引く ==
@@ -135,7 +137,7 @@ private:
     std::vector<sq::SamplePtr> sampleGrave;                // 外した素材（鳴り終わるまで持つ）
     Roll layers;
     std::array<bool, sq::maxLayers> holds {};
-    int autoMask = 0;                                      // 素材が入ったときに自動で入れた層（ビット）
+    uint64_t autoMask = 0;                                    // 素材が入ったときに自動で入れた層（ビット）
     std::vector<Roll> history;
     int histPos = 0;
     std::array<Keep, numKeeps> keeps;

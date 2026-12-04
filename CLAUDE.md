@@ -175,7 +175,7 @@
   0.2.0 でマルチアウト（7 出口 1 Main / 2 Kick / 3 Snare / 4 Room / 5 Toms / 6 Hi-Hat / 7 Cymbals、並びは固定。部品の出口にはその部品の全マイク＋EDM の層、
   ROOM は全部の部品のルームをまとめて、スイッチは曲の配線なのでプリセットで変えない。本人「マルチアウト作って」）。Plugin Link は LINK 欄だけ（Kind 27 は未登録）。試作・テストは tools/render.cpp・tools/test_inspect.cpp（DSP 検査係）
 
-- New Phrase（フォルダは ScrapQuilt のまま）1.5.0 … 素材（Splice などからドラッグ&ドロップ、最大 8 個・頭 20 秒。1.5.0 で素材入れの欄をなくし、層の左で 試聴・S・M・×・行に落として入れ替え）の音を ROLL でランダムに 1〜8 層へ割り当て、
+- New Phrase（フォルダは ScrapQuilt のまま）1.6.0 … 素材（Splice などからドラッグ&ドロップ、数は無制限・頭 20 秒。1.5.0 で素材入れの欄をなくし、層の左で 試聴・S・M・×・行に落として入れ替え）の音を ROLL でランダムに 1〜32 層へ割り当て（1.6.0、見えるのは 8 段・それより下は縦スクロール）、
   Logic のテンポに合わせて切って並べる AU 音源（aumu Sqlt。2026-12-03 本人「意図しない音を作りたい」、参考 phrz・Masscut → ミックスエンジニア係「形を変えれば価値あり」→ 絞った形で）。
   DENSITY / CHOP / PITCH / CHAOS（逆再生・繰り返し）、LAYERS、BARS 1/2/4/8 小節（8 は前半を後半で崩して繰り返す）、GRID、層ごとの HOLD・↻・M・音量、履歴、KEEP 4、DRAG WAV、MIDI C1 = ROLL。
   1.5.0: Figma で本人「素材入れは層の左と同じ」→ 欄をなくし、つまみは下に 1 列、LINK の横に SOUNDS・+ ADD・CLEAR。

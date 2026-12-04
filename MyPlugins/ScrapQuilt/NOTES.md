@@ -39,7 +39,7 @@ New Phrase（旧 Scrap Quilt、フォルダ ScrapQuilt）… 素材入れに放�
   C1 の種 = midiSeedBase（曲に保存）^ 位置（1/64 拍）× 定数。ROLL は HOLD 以外を先に空けてから選ぶので、同じ位置なら再生でもバウンスでも同じ。
   KEEP のつまみはメッセージのスレッドで動かす（callAsync、alive の旗、begin/endChangeGesture。paramsPending を waitForWork も待つ。作り直しはつまみがそろってから）
   - setStateInformation は同じパスの素材を読み直さない
-- パラメーター ID: count, bars, grid, density, chop, pitch, chaos, transpose, level, vol1〜8, mute1〜8, linkGroup
+- パラメーター ID: count（1〜32）, bars, grid, density, chop, pitch, chaos, transpose, level, vol1〜8, mute1〜8, linkGroup, mode, every, evolve, vol9〜32・mute9〜32（1.6.0、版ヒント 3。前の並びを変えないよう最後に）
 - Plugin Link: LINK 欄だけ（Kind 28 は未登録）。GAIN MATCH は音源なので付けない
 
 ## テスト
@@ -76,3 +76,13 @@ New Phrase（旧 Scrap Quilt、フォルダ ScrapQuilt）… 素材入れに放�
   - ScrapBin を削除。つまみは下に 1 列（全部 small）、LINK の横に SOUNDS n / 8・+ ADD・CLEAR。stripW 160 → 180（S・× の分）
   - DSP 検査係 1 回目「直してから」で直した: 読み込み済みを層に置いたら autoMask を外す / sampleGrave を重ねない（試聴→外す で解放されなかった。前からの不具合）/
     ソロは見えている層だけ（画面を閉じて LAYERS が減ると無音だった）/ 読めなかった素材を落とし直したら読み直す・setState で pendingAssign を消す / LAYERS の自動上げにジェスチャー。検査のテストは build/sqinspect/v150。2 回目「渡してよい」
+- 1.6.0（2026-12-05）本人「上限 8 個を無制限に。10 は超えないと思うけど、超えたくなった時に超えれないのは不便。8 個が何もしなくても見える数で、それ以上はスクロール」→ 質問に「9 本以上も同時に鳴らす」
+  - sq::maxLayers 8 → 32（声 66）。LAYERS 1〜32。マスク（soloMask・autoMask・usedBy）は 64 ビット、bit(L)
+  - 素材は無制限（maxPool をなくした）。層に落とすと足してその層へ（入れ替えない）。フォルダは 1 つから頭の 64 個（maxFolderFiles）まで。setState の 8 個に絞る処理も削除
+  - 古い曲: 9 本目からの層は空（種は層ごとに別）。KEEPS に fmt=2、fmt なし（1.5.0 まで）の KEEP は count の割合を 1〜8 用 → 1〜32 用に直す
+  - 画面: 見えるのは 8 段（QuiltView::visMax）。それより多いと右端に縦のバー（vbar）、firstRow から 8 段だけ描く・層の左の欄も見えている段だけ置く。
+    縦のホイール = 層を上下（層の左の欄の上でもエディターから渡す。音量のバーはホイールで動かさない）、横のホイール・Shift ＋ ホイール = 時間を横に。
+    ファイルを持ってきて上下の端に寄せると 1 段ずつスクロール。8 本より多いときは色の印の上に層の番号。層 9〜32 の色は同じ 8 色を周ごとに暗く・明るく
+  - DSP 検査係 1 回目「直してから」: mute9〜32 の版ヒントが 1 のままで AU の番号が 7 個ずれていた → 3 に。LAYERS の自動上げは 8 まで（フォルダですぐ 32 層にならない）。
+    自分のプリセット（PresetBar は割合で保存）の LAYERS は 1.5.0 のものがずれる → README に書いた（保存済みのものはなかった）。メモリの上限はなし（本人の「無制限」どおり。64 個で約 0.9 GB）。
+    render の 33 × 66 の回しはブロック 1 で 8 %（48k）→ 今は直さない。検査のテストは build/sqinspect/v160

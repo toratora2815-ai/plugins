@@ -14,7 +14,7 @@
 
 namespace sq
 {
-    constexpr int maxLayers = 8;
+    constexpr int maxLayers = 32;   // 1.6.0: 8 → 32（画面に出るのは 8 段、それより下は縦スクロール）
     constexpr int ticksPerStep = 12;          // 1 升を 12 に割る（2・3・4 回の繰り返しを割り切るため）
 
     //==========================================================================

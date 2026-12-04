@@ -8,8 +8,23 @@ namespace sqcol
     const juce::Colour paper (0xfff3f0e9), paper2 (0xffe9e5dc), hair (0xffd5cfc4), ink (0xff1f1d1b), dim (0xff7a756d);
     const juce::Colour accent (0xffc4553c);   // 朱色: 再生位置・ミュート・落とす所・お知らせだけ
     // 層ごとの「布」の色（くすませた色）
-    const juce::Colour patch[sq::maxLayers] = { juce::Colour (0xffc98066), juce::Colour (0xffcaa85a), juce::Colour (0xff6e9a8c), juce::Colour (0xff8e85b6),
-                                                juce::Colour (0xff98a768), juce::Colour (0xffc78598), juce::Colour (0xff6c8fb4), juce::Colour (0xffab9476) };
+    // 1.6.0: 層 9〜32 は同じ 8 色を、周ごとに少し暗く・明るくして使う
+    inline std::array<juce::Colour, sq::maxLayers> makePatch()
+    {
+        const juce::Colour base[8] = { juce::Colour (0xffc98066), juce::Colour (0xffcaa85a), juce::Colour (0xff6e9a8c), juce::Colour (0xff8e85b6),
+                                       juce::Colour (0xff98a768), juce::Colour (0xffc78598), juce::Colour (0xff6c8fb4), juce::Colour (0xffab9476) };
+        std::array<juce::Colour, sq::maxLayers> out;
+        for (int L = 0; L < sq::maxLayers; ++L)
+        {
+            const int round = L / 8;
+            auto c = base[L % 8];
+            if (round % 2 == 1) c = c.darker (0.28f * (float) ((round + 1) / 2)).withMultipliedSaturation (1.1f);
+            else if (round > 0) c = c.brighter (0.18f * (float) (round / 2)).withMultipliedSaturation (0.85f);
+            out[(size_t) L] = c;
+        }
+        return out;
+    }
+    inline const std::array<juce::Colour, sq::maxLayers> patch = makePatch();
     inline juce::Font font (float h, bool bold = false, float kern = 0.0f)
     {
         // 1.3.0: 本人「文字が見にくい」→ 全部の文字を 1.18 倍に
@@ -111,6 +126,18 @@ public:
     int stripW = 180;   // 1.4.0: 236 → 160（本人「層の左の欄は細く」）、1.5.0: S・× が増えたので 180
     int dropRow = -2;   // ファイルを持ってきている: -2 なし / -1 層の外（足すだけ）/ 0〜 その層へ
     int rowAt (juce::Point<int> pInQuilt) const;
+    // 1.6.0: 層は 32 本まで。見えるのは 8 段、それより下は縦スクロール（firstRow = いちばん上に見えている層）
+    static constexpr int visMax = 8, vbarW = 10;
+    int firstRow = 0;
+    int visRows() const { return juce::jmin (juce::jmax (1, rows), visMax); }
+    bool scrollsRows() const { return rows > visMax; }
+    float rowH() const { return gridH() / (float) visRows(); }
+    float rowY (int L) const { return (float) (L - firstRow) * rowH(); }
+    bool rowShown (int L) const { return L >= firstRow && L < firstRow + visRows() && L < juce::jmax (1, rows); }
+    void setFirstRow (int r);
+    void setRows (int n);
+    void scrollRowsToShow (int L);
+    std::function<void()> onRowsScrolled;
     // 1.4.0: 横スクロール＋ズーム（VIEW の代わり）。zoom 1 = 全部、start = 見えている頭（フレーズの割合 0〜1）
     double zoom = 1.0, start = 0.0;
     double maxZoom() const;
@@ -118,12 +145,14 @@ public:
     void follow (double beatFrac);                      // 再生位置が見えている所の外に出たら、ページをめくる
     static constexpr int scrollH = 10;
     float gridX() const { return (float) stripW + 12.0f; }
+    float gridW() const { return (float) getWidth() - gridX() - (scrollsRows() ? (float) vbarW + 4.0f : 0.0f); }
     float gridH() const { return (float) getHeight() - (zoom > 1.0001 ? (float) scrollH + 4.0f : 0.0f); }
     std::function<void()> onZoomChanged;
 private:
     void scrollBarMoved (juce::ScrollBar*, double newRangeStart) override;
     void syncBar();
-    juce::ScrollBar bar { false };
+    juce::ScrollBar bar { false }, vbar { true };
+    float rowWheel = 0.0f;
     double lastUserScrollMs = -1.0e9;
     // 片の場所（paint と当たり判定で同じ計算）
     juce::Rectangle<float> patchRect (const sq::Phrase& ph, const sq::Event& e) const;
@@ -183,6 +212,7 @@ public:
     void fileDragMove (const juce::StringArray&, int x, int y) override;
     void fileDragExit (const juce::StringArray&) override { quilt.dropRow = -2; quilt.repaint(); }
     void filesDropped (const juce::StringArray& files, int, int) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;   // 層の左の欄の上でも縦スクロール
 
 private:
     void setupKnob (LineSlider&, const char* id, const char* name, const juce::String& tip, bool small);
@@ -220,6 +250,7 @@ private:
     int seenVersion = -1, seenCount = -1;
     juce::String status, seenPreview;
     int statusTicks = 0;
+    double lastDragScrollMs = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScrapQuiltEditor)
 };
