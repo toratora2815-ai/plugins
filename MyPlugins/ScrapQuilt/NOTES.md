@@ -66,5 +66,6 @@ New Phrase（旧 Scrap Quilt、フォルダ ScrapQuilt）… 素材入れに放�
 - 1.4.0（2026-12-04）Figma で画面の相談（ファイル「New Phrase UI」、相談点 7 つ）→ 本人: 上の 2 段・つまみ欄・色はそのまま、次の 4 つを:
   - 層の左の欄 236 → 160 px（行が 62 px 以上 = 名前 / 音量 / ボタンの 3 段、40 以上 = 名前 + 1 段、それより低い = 名前なし。名前は HOLD のツールチップに）
   - VIEW（全部・前半・後半）をやめて ZOOM − + ALL と横スクロール（QuiltView.zoom / start、ScrollBar、⌘ホイール・ピンチ、maxZoom = max(2, 小節数)、再生位置を follow、手でスクロールしたら 2.5 秒は追わない）
-  - つまみ欄を左端から（controlsArea x = 24）、素材入れはその上まで（ListBox がスクロール）
+  - 素材入れは左下（下の帯 150 px の左 340 px、ListBox がスクロール）、つまみ欄はその右で短く、層は横いっぱい（qx = 24）。
+    最初は「つまみ欄を左端から」にしたが、Figma で見た本人「つまみ欄が長すぎ。素材入れを下に落として層を横に長く」でこの形に
   - TAKE の帯（TakeStrip、processor.takeLayout() = 周ごとの小節数。ENDLESS のときだけ層の下に 22 px）

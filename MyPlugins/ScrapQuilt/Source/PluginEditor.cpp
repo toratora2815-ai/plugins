@@ -252,8 +252,8 @@ void ScrapBin::paint (juce::Graphics& g)
         g.fillPath (dashed);
         g.setColour (dropHot ? accent : dim);
         g.setFont (font (13.0f));
-        g.drawFittedText ("Drag sounds here\nfrom Splice, Finder or Logic.\nFolders work too.\n\nThen press ROLL.",
-                          box.reduced (16).toNearestInt(), juce::Justification::centred, 8);
+        g.drawFittedText ("Drag sounds here from Splice, Finder or Logic\n(folders too), then press ROLL.",
+                          box.reduced (12, 6).toNearestInt(), juce::Justification::centred, 4);
     }
 }
 
@@ -455,7 +455,7 @@ void QuiltView::paint (juce::Graphics& g)
     {
         g.setColour (dim);
         g.setFont (font (13.0f));
-        g.drawText ("Drop sounds on the left, then press ROLL", juce::Rectangle<float> (gx, 0, gw, gridH()), juce::Justification::centred);
+        g.drawText ("Drop sounds into SCRAPS (bottom left), then press ROLL", juce::Rectangle<float> (gx, 0, gw, gridH()), juce::Justification::centred);
         if (ph == nullptr || ph->ticks <= 0) return;
     }
     double t0, t1;
@@ -930,8 +930,8 @@ void ScrapQuiltEditor::paint (juce::Graphics& g)
     // 細い区切り線
     g.setColour (hair);
     g.fillRect (0, headerH, getWidth(), 1);
-    g.fillRect (dividerX, headerH + 16, 1, controlsArea.getY() - 32 - headerH - 16);
-    g.fillRect (controlsArea.getX(), controlsArea.getY() - 16, controlsArea.getWidth(), 1);
+    g.fillRect (dividerX, bin.getY(), 1, bin.getHeight());
+    g.fillRect (24, bin.getY() - 16, getWidth() - 48, 1);
     g.fillRect (0, getHeight() - footerH, getWidth(), 1);
 }
 
@@ -952,12 +952,13 @@ void ScrapQuiltEditor::resized()
     newTakeButton.setBounds (top.removeFromRight (96).reduced (0, 3));
 
     const int bodyTop = headerH + 16, bodyBottom = getHeight() - footerH - 16;
-    // 1.4.0: つまみ欄は左端から（素材入れの下の空きを使う）。素材入れはその上までで、中はスクロール
-    controlsArea = { 24, bodyBottom - 128, getWidth() - 48, 128 };
-    const int upperBottom = controlsArea.getY() - 32;
-    bin.setBounds (24, bodyTop, 268, upperBottom - bodyTop);
-    dividerX = 308;
-    const int qx = 324, qw = getWidth() - qx - 24;
+    // 1.4.0（Figma で本人と）: 上 = 層を横いっぱい、下の帯 = 左に素材入れ（中はスクロール）・右につまみ（短く）
+    const int bandH = 150, bandY = bodyBottom - bandH;
+    bin.setBounds (24, bandY, 340, bandH);
+    dividerX = 380;
+    controlsArea = { dividerX + 24, bodyBottom - 128, getWidth() - dividerX - 48, 128 };
+    const int upperBottom = bandY - 32;
+    const int qx = 24, qw = getWidth() - qx - 24;
     // 層の表示の上の帯: MODE（と ENDLESS の設定）・ZOOM
     {
         auto bar = juce::Rectangle<int> (qx, bodyTop, qw, 26);
