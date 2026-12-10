@@ -126,6 +126,7 @@ namespace numdeck
             { "find",      "検索",              Cat::General, vk::F, kCmd,          false, Icon::None, "FIND" },
             { "fullHalf",  "全画面 ⇔ 半画面",   Cat::General, -1, 0, false, Icon::None, "FULL", "!fullHalf" },
             { "quitAll",   "アプリを全部終了",   Cat::General, -1, 0, false, Icon::None, "ALL", "!quitAll" },
+            { "sidecar",   "iPad サイドカー 入 / 切", Cat::General, -1, 0, false, Icon::None, "iPad", "!sidecar" },
             { "screenshot","範囲スクリーンショット", Cat::General, vk::Four, kCmd | kShift, false, Icon::None, "SHOT" },
             // ブラウザ（Chrome など）
             { "newTab",    "新しいタブ",        Cat::Browser, vk::T, kCmd,          false, Icon::None, "+TAB" },

@@ -55,3 +55,4 @@ v1.24.1: アプリのタイルで前面のアプリを隠すとき、戻る先�
 v1.24.2: 補助アプリ（いつも手前）は [NSApp hide:] も外からの hide も効かないので、Num Deck のタイルはウィンドウを orderOut でしまい、しまった分だけ orderFrontRegardless で出す
 v1.25.0: 起動したときはいつも「業務 / リンク」（隠していれば業務の最初のページ）から始める（Deck のコンストラクター）。起動したら画面を前に出す（makeForegroundProcess + toFront）。前回の位置が今つながっていない画面なら真ん中に出す
 v1.25.1: 低レイテンシ（lowLatency）は Logic のメニュー「録音 > 低レイテンシモニタリングモード」を AX で押す（"!lowLatency"、KeyTap::pressLogicMenu）。押せないときだけ ⌃⌥⇧⌘L。Logic 13.0.1 への更新で ⌃⌥⇧⌘L・⌃⌥⇧⌘A/T/R の割り当てが Logic 側から消えていた（F・I は残っていた）。オートメーション Latch/Read はメニューがないのでキーのまま
+v1.26.0: iPad サイドカー 入 / 切（"!sidecar"、KeyTap::toggleSidecar）。公開 API がないので SidecarCore.framework を dlopen して SidecarDisplayManager の sharedManager / devices / connectedDevices / connectToDevice:completion: / disconnectFromDevice:completion: を呼ぶ（無ければ「切り替えられません」と出すだけ）。つながっていれば全部切る、なければ名前に iPad が入った機器へ。メニューバーのアイコンにも「iPad サイドカー」（5、つながっていればチェック）。タイルには自動で置いていない

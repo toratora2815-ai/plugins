@@ -68,6 +68,10 @@ namespace numdeck
         static std::vector<std::pair<std::string, std::string>> runningApps();  // （バンドル ID, 名前）
         // 押した操作の名前を画面の下に一瞬出す
         static void showHUD (const std::string& text);
+        // iPad のサイドカー（Mac の画面の続き）を入れる / 切る。つながっていれば切って iPad 単体に戻す、
+        // つながっていなければ名前に「iPad」が入った機器につなぐ。結果は showHUD で出す
+        static void toggleSidecar();
+        static bool sidecarConnected();
         // Num Deck のウィンドウを、ほかのアプリの全画面の上にも出す（いつも手前のとき）。handle は JUCE の getNativeHandle()
         static void setOverFullScreen (void* nativeHandle, bool on);
         // メニューバー（画面の右上）の Num Deck のアイコン。選んだ項目の番号を onPick に渡す

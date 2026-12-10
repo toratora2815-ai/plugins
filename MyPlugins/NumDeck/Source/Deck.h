@@ -383,6 +383,7 @@ namespace numdeck
                 KeyTap::quitAllApps (keep);
             }
             else if (remote == "!fullHalf") KeyTap::toggleFullScreenOrSplit();
+            else if (remote == "!sidecar")  KeyTap::toggleSidecar();
             else if (remote == "!lowLatency")
             {
                 if (! KeyTap::pressLogicMenu ("録音", "Record", "低レイテンシモニタリングモード", "Low Latency Monitoring Mode"))
@@ -570,7 +571,7 @@ namespace numdeck
             if (down && (! repeat || r.repeat))
             {
                 run (r, index);
-                if (! repeat && r.remote != "!fullHalf") hud (r.name);
+                if (! repeat && r.remote != "!fullHalf" && r.remote != "!sidecar") hud (r.name);
                 if (onFired) onFired (index);
             }
             return true;

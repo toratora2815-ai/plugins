@@ -219,11 +219,13 @@ MainComponent::MainComponent()
         if (id == 2) { self.deck.enabled = ! self.deck.enabled; self.deck.save(); self.repaint(); }
         if (id == 3) { self.deck.alwaysOnTop = ! self.deck.alwaysOnTop; self.deck.save(); self.applyOnTop(); self.repaint(); }
         if (id == 4) juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        if (id == 5) KeyTap::toggleSidecar();
     },
     [safeThis] (int id)
     {
         if (safeThis == nullptr) return false;
-        return (id == 2 && safeThis->deck.enabled) || (id == 3 && safeThis->deck.alwaysOnTop);
+        return (id == 2 && safeThis->deck.enabled) || (id == 3 && safeThis->deck.alwaysOnTop)
+            || (id == 5 && KeyTap::sidecarConnected());
     });
 
     deck.onFired = [this] (int i) { flash[(size_t) i] = 1.0f; repaint(); };

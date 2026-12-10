@@ -2,6 +2,8 @@
 #include "Windows.h"
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <objc/message.h>
+#include <dlfcn.h>
 #include <cmath>
 #include <map>
 #include <vector>
@@ -520,11 +522,101 @@ namespace numdeck
         add (@"テンキー ON", 2);
         add (@"いつも手前（全画面の上にも出す）", 3);
         [menu addItem: [NSMenuItem separatorItem]];
+        add (@"iPad サイドカー", 5);
+        [menu addItem: [NSMenuItem separatorItem]];
         add (@"Num Deck を終了", 4);
         item.menu = menu;
        #if ! __has_feature(objc_arc)
         [menu release];
        #endif
+    }
+
+    // iPad のサイドカー。公開の API がないので、macOS の中の SidecarCore（コントロールセンターの
+    // 「画面ミラーリング」が使っている部品）を名前で呼ぶ。macOS の更新で名前が変わったら「使えません」と出すだけで落ちない
+    namespace
+    {
+        id sidecarManager()
+        {
+            static bool tried = false;
+            if (! tried) { tried = true; dlopen ("/System/Library/PrivateFrameworks/SidecarCore.framework/SidecarCore", RTLD_LAZY); }
+            Class c = NSClassFromString (@"SidecarDisplayManager");
+            if (c == nil || ! [c respondsToSelector: NSSelectorFromString (@"sharedManager")]) return nil;
+            id m = ((id (*)(id, SEL)) objc_msgSend) (c, NSSelectorFromString (@"sharedManager"));
+            if (m == nil
+                || ! [m respondsToSelector: NSSelectorFromString (@"devices")]
+                || ! [m respondsToSelector: NSSelectorFromString (@"connectedDevices")]
+                || ! [m respondsToSelector: NSSelectorFromString (@"connectToDevice:completion:")]
+                || ! [m respondsToSelector: NSSelectorFromString (@"disconnectFromDevice:completion:")]) return nil;
+            return m;
+        }
+
+        NSArray* sidecarList (id m, const char* sel)
+        {
+            id a = ((id (*)(id, SEL)) objc_msgSend) (m, sel_registerName (sel));
+            return [a isKindOfClass: [NSArray class]] ? (NSArray*) a : @[];
+        }
+
+        NSString* sidecarName (id dev)
+        {
+            id n = [dev respondsToSelector: NSSelectorFromString (@"name")] ? [dev valueForKey: @"name"] : nil;
+            return [n isKindOfClass: [NSString class]] ? (NSString*) n : @"iPad";
+        }
+
+        void sidecarDone (NSError* err, NSString* ok)
+        {
+            NSString* msg = err != nil ? [NSString stringWithFormat: @"サイドカーに失敗: %@", err.localizedDescription] : ok;
+           #if ! __has_feature(objc_arc)
+            [msg retain];
+           #endif
+            dispatch_async (dispatch_get_main_queue(), ^{
+                KeyTap::showHUD (msg.UTF8String);
+               #if ! __has_feature(objc_arc)
+                [msg release];
+               #endif
+            });
+        }
+    }
+
+    bool KeyTap::sidecarConnected()
+    {
+        id m = sidecarManager();
+        return m != nil && sidecarList (m, "connectedDevices").count > 0;
+    }
+
+    void KeyTap::toggleSidecar()
+    {
+        id m = sidecarManager();
+        if (m == nil) { showHUD ("この macOS ではサイドカーを切り替えられません"); return; }
+
+        NSArray* connected = sidecarList (m, "connectedDevices");
+        if (connected.count > 0)
+        {
+            // 切る。iPad の上のウィンドウは Mac の画面に戻り、iPad は iPad 単体（Logic Remote など）に戻る
+            for (id dev in connected)
+                ((void (*)(id, SEL, id, void (^)(NSError*))) objc_msgSend) (m, NSSelectorFromString (@"disconnectFromDevice:completion:"), dev,
+                    ^(NSError* e) { sidecarDone (e, @"サイドカー 切（iPad 単体）"); });
+            showHUD ("サイドカーを切っています…");
+            return;
+        }
+
+        id target = nil;
+        for (id dev in sidecarList (m, "devices"))
+            if ([sidecarName (dev) rangeOfString: @"iPad" options: NSCaseInsensitiveSearch].location != NSNotFound) { target = dev; break; }
+        if (target == nil) { showHUD ("iPad が見つかりません（近くに置いて、画面をつけてください）"); return; }
+
+        NSString* name = sidecarName (target);
+        NSString* ok = [NSString stringWithFormat: @"サイドカー 入（%@）", name];
+       #if ! __has_feature(objc_arc)
+        [ok retain];
+       #endif
+        ((void (*)(id, SEL, id, void (^)(NSError*))) objc_msgSend) (m, NSSelectorFromString (@"connectToDevice:completion:"), target,
+            ^(NSError* e) {
+                sidecarDone (e, ok);
+               #if ! __has_feature(objc_arc)
+                [ok release];
+               #endif
+            });
+        showHUD ("サイドカーにつないでいます…");
     }
 
     // 押した操作の名前を、画面の下に一瞬だけ出す（全画面のアプリの上にも出る。クリックは通り抜ける）

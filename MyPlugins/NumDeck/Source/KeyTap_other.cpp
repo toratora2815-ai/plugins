@@ -31,6 +31,8 @@ namespace numdeck
     bool KeyTap::pressLogicMenu (const std::string&, const std::string&, const std::string&, const std::string&) { return false; }
     std::vector<std::pair<std::string, std::string>> KeyTap::runningApps() { return {}; }
     void KeyTap::showHUD (const std::string&) {}
+    void KeyTap::toggleSidecar() {}
+    bool KeyTap::sidecarConnected() { return false; }
     void KeyTap::setOverFullScreen (void*, bool) {}
     void KeyTap::setStatusMenu (std::function<void (int)>, std::function<bool (int)>) {}
     void KeyTap::toggleFullScreenOrSplit() {}
