@@ -599,9 +599,21 @@ namespace numdeck
             return;
         }
 
+        // 名前では探さない（本人の iPad の名前は「〜の iPhone」だった）。機種の種類（localizedDeviceType / model）で iPad を探し、
+        // なければ「画面の続きになれる」機器（offersAdditionalDisplay）
+        auto prop = ^NSString* (id dev, NSString* key) {
+            if (! [dev respondsToSelector: NSSelectorFromString (key)]) return @"";
+            id v = [dev valueForKey: key];
+            return [v isKindOfClass: [NSString class]] ? (NSString*) v : @"";
+        };
         id target = nil;
         for (id dev in sidecarList (m, "devices"))
-            if ([sidecarName (dev) rangeOfString: @"iPad" options: NSCaseInsensitiveSearch].location != NSNotFound) { target = dev; break; }
+            if (target == nil)
+                for (NSString* key in @[ @"localizedDeviceType", @"model", @"deviceTypeIdentifier" ])
+                if ([prop (dev, key) rangeOfString: @"iPad" options: NSCaseInsensitiveSearch].location != NSNotFound) { target = dev; break; }
+        if (target == nil)
+            for (id dev in sidecarList (m, "devices"))
+                if ([dev respondsToSelector: NSSelectorFromString (@"offersAdditionalDisplay")] && [[dev valueForKey: @"offersAdditionalDisplay"] boolValue]) { target = dev; break; }
         if (target == nil) { showHUD ("iPad が見つかりません（近くに置いて、画面をつけてください）"); return; }
 
         NSString* name = sidecarName (target);
