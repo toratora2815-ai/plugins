@@ -383,6 +383,11 @@ namespace numdeck
                 KeyTap::quitAllApps (keep);
             }
             else if (remote == "!fullHalf") KeyTap::toggleFullScreenOrSplit();
+            else if (remote == "!lowLatency")
+            {
+                if (! KeyTap::pressLogicMenu ("録音", "Record", "低レイテンシモニタリングモード", "Low Latency Monitoring Mode"))
+                    KeyTap::sendKeyToLogic (vk::L, kCmd | kOpt | kCtrl | kShift);
+            }
             else if (remote.startsWith ("ic:")) KeyTap::sendRemote ("ideacatcher", remote.substring (3).toStdString());
             else if (remote.startsWith ("as:")) KeyTap::sendRemote ("aside", remote.substring (3).toStdString());
             else KeyTap::sendRemote ("referencemonitor", remote.toStdString());

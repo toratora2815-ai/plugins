@@ -61,6 +61,10 @@ namespace numdeck
         static void openApp (const std::string& path);
         // 開いているアプリを全部終了する（Finder と Num Deck と keep のバンドル ID（前方一致）以外。保存していない書類はアプリが聞いてくる）
         static void quitAllApps (const std::vector<std::string>& keep);
+        // Logic のメニューの項目を押す（キーを覚えさせなくても動く、Logic の更新で外れない）。
+        // menu / item は日本語と英語のどちらかの名前で探す。押せたら true
+        static bool pressLogicMenu (const std::string& menuJa, const std::string& menuEn,
+                                    const std::string& itemJa, const std::string& itemEn);
         static std::vector<std::pair<std::string, std::string>> runningApps();  // （バンドル ID, 名前）
         // 押した操作の名前を画面の下に一瞬出す
         static void showHUD (const std::string& text);

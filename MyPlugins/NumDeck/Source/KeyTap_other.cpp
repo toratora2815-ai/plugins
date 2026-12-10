@@ -28,6 +28,7 @@ namespace numdeck
     bool KeyTap::bringLogicFront() { return false; }
     void KeyTap::returnFromLogic() {}
     void KeyTap::quitAllApps (const std::vector<std::string>&) {}
+    bool KeyTap::pressLogicMenu (const std::string&, const std::string&, const std::string&, const std::string&) { return false; }
     std::vector<std::pair<std::string, std::string>> KeyTap::runningApps() { return {}; }
     void KeyTap::showHUD (const std::string&) {}
     void KeyTap::setOverFullScreen (void*, bool) {}

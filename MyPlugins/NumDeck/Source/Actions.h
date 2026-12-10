@@ -62,7 +62,8 @@ namespace numdeck
             // Logic に最初から割り当てがない操作。Logic のキーコマンドで「トラックのフリーズを切り替え」にこのキーを覚えさせる
             { "freeze",    "トラックをフリーズ", Cat::Track, vk::F, kCmd | kOpt | kCtrl | kShift, false, Icon::None, "FRZ" },
             { "inputMon",  "入力モニタリング",   Cat::Track, vk::I, kCmd | kOpt | kCtrl | kShift, false, Icon::None, "I" },
-            { "lowLatency","低レイテンシモード", Cat::Transport, vk::L, kCmd | kOpt | kCtrl | kShift, false, Icon::None, "LOW" },
+            // 低レイテンシは Logic のメニュー「録音 > 低レイテンシモニタリングモード」を押す（キーを覚えさせなくていい。押せないときだけ ⌃⌥⇧⌘L）
+            { "lowLatency","低レイテンシモード", Cat::Transport, vk::L, kCmd | kOpt | kCtrl | kShift, false, Icon::None, "LOW", "!lowLatency" },
             // オートメーションのモード（v1.23.0）。どれも Logic に 1 回だけキーを覚えさせる
             { "autoLatch", "オートメーション Latch ⇔ Read", Cat::Track, vk::A, kCmd | kOpt | kCtrl | kShift, false, Icon::None, "LTCH" },
             { "autoToLatch","オートメーションを Latch に", Cat::Track, vk::T, kCmd | kOpt | kCtrl | kShift, false, Icon::None, "LATCH" },

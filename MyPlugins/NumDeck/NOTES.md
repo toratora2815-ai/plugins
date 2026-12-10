@@ -54,3 +54,4 @@ v1.24.0: Hum Keys をやめたので分類「Hum Keys」（Cat::HumKeys・"hk:"�
 v1.24.1: アプリのタイルで前面のアプリを隠すとき、戻る先が分からなくても Finder を開き直さない（Finder はウィンドウがないと新しいフォルダを出すため）。戻る先は「このタイルで開く前のアプリ」→「直前に使っていたアプリ（lastFrontPid）」→ なし。Finder は戻る先にしない（前にも出さない）。Num Deck 自身のタイルは、ほかのアプリに触らず Num Deck の画面を隠す・出すだけ（[NSApp hide:] / unhide + orderFrontRegardless）
 v1.24.2: 補助アプリ（いつも手前）は [NSApp hide:] も外からの hide も効かないので、Num Deck のタイルはウィンドウを orderOut でしまい、しまった分だけ orderFrontRegardless で出す
 v1.25.0: 起動したときはいつも「業務 / リンク」（隠していれば業務の最初のページ）から始める（Deck のコンストラクター）。起動したら画面を前に出す（makeForegroundProcess + toFront）。前回の位置が今つながっていない画面なら真ん中に出す
+v1.25.1: 低レイテンシ（lowLatency）は Logic のメニュー「録音 > 低レイテンシモニタリングモード」を AX で押す（"!lowLatency"、KeyTap::pressLogicMenu）。押せないときだけ ⌃⌥⇧⌘L。Logic 13.0.1 への更新で ⌃⌥⇧⌘L・⌃⌥⇧⌘A/T/R の割り当てが Logic 側から消えていた（F・I は残っていた）。オートメーション Latch/Read はメニューがないのでキーのまま

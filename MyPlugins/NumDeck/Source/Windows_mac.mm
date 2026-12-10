@@ -933,6 +933,33 @@ namespace numdeck
         });
     }
 
+    bool KeyTap::pressLogicMenu (const std::string& menuJa, const std::string& menuEn,
+                                 const std::string& itemJa, const std::string& itemEn)
+    {
+        pid_t pid = 0;
+        for (NSRunningApplication* a in [[NSWorkspace sharedWorkspace] runningApplications])
+            if ([a.bundleIdentifier hasPrefix: @"com.apple.logic"] && ! a.terminated) { pid = a.processIdentifier; break; }
+        if (pid == 0) return false;
+        AXUIElementRef app = AXUIElementCreateApplication (pid);
+        CFTypeRef bar = nullptr;
+        AXUIElementCopyAttributeValue (app, kAXMenuBarAttribute, &bar);
+        CFRelease (app);
+        if (bar == nullptr) return false;
+        bool ok = false;
+        if (AXUIElementRef menu = copyChildItem ((AXUIElementRef) bar, @[ ns (menuJa), ns (menuEn) ]))
+        {
+            if (AXUIElementRef item = copyChildItem (menu, @[ ns (itemJa), ns (itemEn) ]))
+            {
+                ok = AXUIElementPerformAction (item, kAXPressAction) == kAXErrorSuccess;
+                CFRelease (item);
+            }
+            CFRelease (menu);
+        }
+        CFRelease (bar);
+        wlog (@"logic menu %s > %s: %d", menuJa.c_str(), itemJa.c_str(), ok);
+        return ok;
+    }
+
     // KeyTap_mac.mm（アプリのタイル）から使う分
     namespace win
     {
