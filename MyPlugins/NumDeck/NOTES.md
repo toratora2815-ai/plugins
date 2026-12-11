@@ -57,3 +57,4 @@ v1.25.0: 起動したときはいつも「業務 / リンク」（隠してい�
 v1.25.1: 低レイテンシ（lowLatency）は Logic のメニュー「録音 > 低レイテンシモニタリングモード」を AX で押す（"!lowLatency"、KeyTap::pressLogicMenu）。押せないときだけ ⌃⌥⇧⌘L。Logic 13.0.1 への更新で ⌃⌥⇧⌘L・⌃⌥⇧⌘A/T/R の割り当てが Logic 側から消えていた（F・I は残っていた）。オートメーション Latch/Read はメニューがないのでキーのまま
 v1.26.0: iPad サイドカー 入 / 切（"!sidecar"、KeyTap::toggleSidecar）。公開 API がないので SidecarCore.framework を dlopen して SidecarDisplayManager の sharedManager / devices / connectedDevices / connectToDevice:completion: / disconnectFromDevice:completion: を呼ぶ（無ければ「切り替えられません」と出すだけ）。つながっていれば全部切る、なければ名前に iPad が入った機器へ。メニューバーのアイコンにも「iPad サイドカー」（5、つながっていればチェック）。タイルには自動で置いていない
 v1.26.1: サイドカーの相手を名前で探さない（本人の iPad の名前は「〜の iPhone」で「見つかりません」になった）。localizedDeviceType / model / deviceTypeIdentifier に iPad、なければ offersAdditionalDisplay の機器
+v1.27.0: メニューバーに iPad のアイコン（Num Deck のアイコンの左）を足した。クリック 1 回でサイドカー入 / 切（タグ 5 で onPick）。つながっている間は ipad.landscape.badge.play、3 秒ごとと入 / 切の後に表示を更新

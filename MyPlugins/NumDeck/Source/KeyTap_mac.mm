@@ -484,6 +484,9 @@ namespace numdeck
        #endif
     }
 
+    static NSStatusItem* sidecarItem = nil;   // メニューバーの iPad のアイコン（押すだけでサイドカー入 / 切）
+    static void refreshSidecarIcon();
+
     void KeyTap::setStatusMenu (std::function<void (int)> onPick, std::function<bool (int)> checked)
     {
         static NSStatusItem* item = nil;
@@ -529,6 +532,18 @@ namespace numdeck
        #if ! __has_feature(objc_arc)
         [menu release];
        #endif
+
+        // iPad のアイコン（Num Deck のアイコンの左）。クリック 1 回でサイドカーを入れる / 切る（タグ 5 = メニューの「iPad サイドカー」と同じ）
+        sidecarItem = [[NSStatusBar systemStatusBar] statusItemWithLength: NSVariableStatusItemLength];
+       #if ! __has_feature(objc_arc)
+        [sidecarItem retain];
+       #endif
+        sidecarItem.button.target = target;
+        sidecarItem.button.action = @selector (pick:);
+        sidecarItem.button.tag = 5;
+        refreshSidecarIcon();
+        // つながっているか（ほかの所で入れ / 切りしたときも）を 3 秒ごとに見て、アイコンを変える
+        [NSTimer scheduledTimerWithTimeInterval: 3.0 repeats: YES block: ^(NSTimer*) { refreshSidecarIcon(); }];
     }
 
     // iPad のサイドカー。公開の API がないので、macOS の中の SidecarCore（コントロールセンターの
@@ -570,11 +585,23 @@ namespace numdeck
            #endif
             dispatch_async (dispatch_get_main_queue(), ^{
                 KeyTap::showHUD (msg.UTF8String);
+                dispatch_after (dispatch_time (DISPATCH_TIME_NOW, (int64_t) (0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ refreshSidecarIcon(); });
                #if ! __has_feature(objc_arc)
                 [msg release];
                #endif
             });
         }
+    }
+
+    static void refreshSidecarIcon()
+    {
+        if (sidecarItem == nil) return;
+        const bool on = KeyTap::sidecarConnected();
+        NSImage* img = [NSImage imageWithSystemSymbolName: on ? @"ipad.landscape.badge.play" : @"ipad.landscape"
+                                 accessibilityDescription: @"iPad サイドカー"];
+        if (img != nil) { [img setTemplate: YES]; sidecarItem.button.image = img; sidecarItem.button.title = @""; }
+        else            sidecarItem.button.title = on ? @"iPad●" : @"iPad";
+        sidecarItem.button.toolTip = on ? @"サイドカー中（クリックで切って iPad 単体に）" : @"クリックで iPad をサイドカー（Mac の画面の続き）に";
     }
 
     bool KeyTap::sidecarConnected()
