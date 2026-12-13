@@ -1,0 +1,28 @@
+# God Rack — 作業メモ（Claude 用）
+
+本人向けの説明は README.md。
+
+- 2026-12-13 本人の案（Ableton のデバイス欄を Logic に）→ ミックスエンジニア係「形を変えれば価値あり」（純正は入らない、選択トラックの追従は Logic のリンク＋スロット 1 で足りる、Mod Host は広げず別に）→ 本人が Figma（ファイル「Rack（仮）UI 相談」）で決定:
+  純正なしで OK / 追従は Logic のリンク / iPad はマウス / 帯は ON・名前・メーターだけ / 何個でも開いて横スクロール / 割り当ては LEARN と AUTO の両方 / 入れ替え中に一瞬ずれても OK / すぐ作る / 名前 God Rack
+- 本人の一番の希望: 「つまみを使いたくない。Pro-Q の画面で描いた分がそのままオートメーションになるように」→ AUTO 1〜128
+
+## 仕組み
+- AU を読むのは Mod Host と同じ（AuList.cpp は Mod Host からコピー、namespace gr。JUCE_PLUGINHOST_AU、createPluginInstanceAsync）。Shared に移していない（Shared を変えると全部ビルドになるため）
+- スロット（gr::Slot）: uid（ラック内で一意、保存。割り当ての目印）、desc、inst、savedXml（読めていない間・この Mac にない間はそのまま保存し直す）、bypass、open
+- 音: スロットごとにリング 2^17 で「中の遅れぶん遅らせた素通り」を作り、BYPASS は 20 ms で素通りへクロスフェード → BYPASS でも全体の遅れは同じ。ラックの遅れ = 中の遅れの合計
+  hostLock を TryLock、取れない間は素通り。中が 1e4 超え・NaN を出したら 0。モノのトラックは中を 2ch で回し、出口は平均
+- パラメーター（Logic の番号の順）: macro1〜8、autoOn、auto001〜128、gainMatch、linkGroup。macro・auto は gr::NamedParam（getName を後から変える。変えたら updateHostDisplay(withParameterInfoChanged)）
+  名前: MACRO =「M1 <自分で付けた名前 or 最初のつまみ名>」、AUTO =「<エフェクト名>: <つまみ名>」、空きは「（空き 23）」
+- 割り当て（touched、mapLock）: 中のプラグインの AudioProcessorListener から
+  - 人の操作かどうか: つかんでいる最中（ジェスチャー）か、こちらが最後に入れてから 300 ms 過ぎていて値も違う（lastSet / lastSetMs。音のスレッドで入れた値の知らせは遅れて別スレッドで返ってくるため）
+  - LEARN 中ならその MACRO につなぐ（そのつかみの間は AUTO を作らない。MACRO の値をそのつまみの今の位置に合わせる）
+  - AUTO ON: ジェスチャーの始まりで空き番号に割り当て、以後の値を setValueNotifyingHost（Logic の Latch / Touch でそのまま書ける）。ジェスチャーを送らないプラグインは同じつまみが 600 ms に 3 回動いたら割り当て（プリセットの読み込みで埋まらない）。MACRO がつないでいるつまみには作らない
+- 再生: processBlock の頭で MACRO / AUTO の値が変わっていたら中のつまみへ setValue（読み込み中で入れられなかった分は、読めてから入れ直す）
+- 保存: GODRACKSTATE ＝ apvts（＋ GainMatch）＋ RACK（SLOT: PLUGIN・PSTATE、MACRO: T uid/idx/name/lo/hi、AUTO: k uid/idx/name）。番号が変わっていたらつまみ名で探し直す（resolveTargets）
+  RACK のプリセット（.godrack）は同じ RACK に MACRO / AUTO の値も入れたもの。読んだら gainMatch.requestRelearn
+- 画面: RackArea が横スクロールを自前で（ScrollBar）。本物の画面（NSView）は途中で切れないので、全部見えているカードだけ出し、はみ出しているものは名前の札。高さは開いている画面のいちばん高いものに合わせて自動、幅はユーザーが変えられる（保存）
+- Plugin Link: Kind 29（未登録、LINK 欄だけ）。PresetBar は取り消し専用（自前の RACK があるため）
+- テスト: build/grtest/main.cpp（コミットしない）。Apple の AULowpass / AUDelay と Noise Out で、自動割り当て・エコー・LEARN・保存・BYPASS の遅れ・外したとき
+
+## 版
+- 0.1.0（2026-12-13）: 最初の版

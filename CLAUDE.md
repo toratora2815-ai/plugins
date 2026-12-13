@@ -36,7 +36,7 @@
 - CMakeLists は既存プラグイン（`MyPlugins/WoolFuzz` など）と同じ形にする
   - `CMAKE_OSX_DEPLOYMENT_TARGET` 11.0、`COPY_AFTER_BUILD` オプション、`juce_generate_juce_header` を使う
   - `COMPANY_NAME "MyPlugins"`、`PLUGIN_MANUFACTURER_CODE Mypl`
-  - `PLUGIN_CODE` は4文字でプラグインごとに別にする。使用済み: `Wlfz`, `Nbrv`（廃止）, `Pchd`, `Blsc`, `Rfrc`（廃止）, `Hzsp`, `Vltm`（廃止）, `Fdpl`, `Gnst`, `Hshf`, `Lmrm`, `Htsc`（廃止）, `Flps`（廃止）, `Smsc`, `Mldv`, `Mdhs`, `Frgs`, `Frgm`（廃止）, `Eldv`, `Ecdr`, `Frbx`, `Aiog`, `Vxch`, `Dcst`, `Drtr`, `Mytr`, `Myfl`, `Mycr`, `Nzot`, `Twtk`, `Rtrt`, `Hbkt`, `Aifx`（廃止）, `Sqlt`
+  - `PLUGIN_CODE` は4文字でプラグインごとに別にする。使用済み: `Wlfz`, `Nbrv`（廃止）, `Pchd`, `Blsc`, `Rfrc`（廃止）, `Hzsp`, `Vltm`（廃止）, `Fdpl`, `Gnst`, `Hshf`, `Lmrm`, `Htsc`（廃止）, `Flps`（廃止）, `Smsc`, `Mldv`, `Mdhs`, `Frgs`, `Frgm`（廃止）, `Eldv`, `Ecdr`, `Frbx`, `Aiog`, `Vxch`, `Dcst`, `Drtr`, `Mytr`, `Myfl`, `Mycr`, `Nzot`, `Twtk`, `Rtrt`, `Hbkt`, `Aifx`（廃止）, `Sqlt`, `Gdrk`
   - ビルドは `<名前>_AU` ターゲットだけ（arm64;x86_64 ユニバーサル、`codesign --sign -` のアドホック署名）
 - 歪み系は4倍オーバーサンプリング、パラメーターは APVTS ＋ SmoothedValue でスムージング
 - 実在製品の名前・ロゴ・見た目は使わず、音のキャラクターを参考にしたオリジナルとして作る
@@ -102,6 +102,7 @@
 - 抑える: 雑音（サーッ・ファン）・ハム・部屋鳴り・口のピチャ音・息・吹かれを取る = Noise Out / キツい響き・サ行 = Hush Field（Noise Out に De-ess は入れない）
 - ダブル・広げる: 1 本のまま広げる（モノにすると元に戻る）= Horizon Spread / 1 本録りの歌・ギターを 2 本録りに（音ごとにずれる別テイク。モノでも厚みが残る）= Twin Take /
   いつも同じずれの加工っぽい厚み = Echo Drift の Chorus Doubler・My Crystal の Detune Double。ダブルの新機能は Twin Take に足す（Horizon Spread の DOUBLE・SHIFT はこれ以上ダブル寄りにしない。歌・ギター用プリセットは本人が使っているので残す、2026-11-12）
+- エフェクトをまとめて並べる・iPad で触る: God Rack（中に AU を何個でも。画面で触ったつまみがそのままオートメーションに）。1 個のつまみを LFO などで揺らすのは Mod Host（God Rack に MOD は足さない）
 - 参照曲まわりの新機能は Reference Monitor にだけ足す（Balance Scope の REF と二重にしない）。Mod Host は「中のプラグインのつまみを動かす」役。帯域・歪み・自動ゲインはこれ以上足さない（Forge Strip の仕事）
 
 ### プラグイン（AU）
@@ -184,6 +185,11 @@
   片のドラッグ編集（鳴る位置 / Option で素材の鳴らし始め、動かした層は自動で HOLD）。曲では DRAG WAV → オーディオトラックに貼る使い方（録音しない）。
   キー検出・ゲート・ディレイ・マルチアウトは入れていない（ゲートは My Tremolo に RANDOM PATTERN を足す案、未着手）。Plugin Link は LINK 欄だけ（Kind 28 は未登録）。テストは tools/render.cpp。
   1.2.0 で名前を Scrap Quilt → New Phrase に（2026-12-03 本人。コード Sqlt・フォルダ・プリセットのフォルダ名 ScrapQuilt・zip 名はそのまま）
+
+- God Rack（GodRack）0.1.0 … Ableton のデバイス欄のように、トラックに 1 つ挿して中に市販・自作の AU を 16 個まで並べる入れ物（2026-12-13 本人。Figma「Rack（仮）UI 相談」で決定）。
+  触っていないものは細い帯（ON・名前・メーター）、開いたものは本物の画面、何個でも開いて横スクロール。BYPASS でも遅れは同じ。Logic 純正は入らない。
+  AUTO 1〜128（AUTO ON の間、エフェクトの画面で動かしたものが「エフェクト名: つまみ名」の欄になり、Logic の Latch で書ける）＋ MACRO 1〜8（LEARN、範囲つき）。RACK（.godrack）で中身ごと保存。
+  iPad（Sidecar）で選択トラックのラックを出すのは Logic のプラグインウィンドウの「リンク」＋いつもスロット 1。Plugin Link は LINK 欄だけ（Kind 29 は未登録）。テストは build/grtest
 
 ### 単体 Mac アプリ（.app）
 - Reference Monitor（ReferenceMonitor）1.6.0 … 他人の曲との聴き比べ（macOS 14.2〜、プロセスタップで Logic とミュージックの音を受ける）。TONE / WIDTH / PUNCH / LOW 表示、SNAP、AVG、LISTEN AS。分散通知で Num Deck から操作
