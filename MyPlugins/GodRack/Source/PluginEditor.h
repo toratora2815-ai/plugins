@@ -118,7 +118,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     std::vector<std::unique_ptr<MacroKnob>> knobs;
     std::vector<gr::AuEntry> effectList;
-    bool scanned = false;
+    std::vector<gr::AuEntry> effectsSnapshot;
 
     plink::LinkBar linkBar { proc.apvts, grui::accent, grui::panel, grui::text };
     myp::PresetBar presetBar { proc.myPresets, grui::accent, grui::panel, grui::text, true };

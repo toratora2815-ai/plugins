@@ -26,3 +26,4 @@
 
 ## 版
 - 0.1.0（2026-12-13）: 最初の版
+- 0.1.1（2026-12-15）: + ADD のメニューの上に Logic の「プラグインお気に入り」（プラグインマネージャのカテゴリで名前にお気に入り / Favorite があるもの）をそのまま並べ、ほかのカテゴリは Logic categories に。~/Music/Audio Music Apps/Databases/Tags/<種類>-<コード>-<メーカー>.tagset（plist、tags の値が "user" のもの）と MusicApps.properties の sorting を読む。メニューを開くたびに読み直す。Logic のトラックのスロットに挿したプラグインはラックから見えない（AU からは同じトラックの他のスロットが見えない）

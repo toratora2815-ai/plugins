@@ -533,8 +533,40 @@ void GodRackEditor::resized()
 
 void GodRackEditor::choosePlugin (juce::Component& target, std::function<void (const gr::AuEntry&)> onPick)
 {
-    if (! scanned) { effectList = proc.scanEffects(); scanned = true; }
+    // 開くたびに読み直す（Logic で入れたばかりのプラグイン・お気に入りに足したものもすぐ出る）
+    effectList = proc.scanEffects();
+    const auto tagNames = gr::readLogicTags (effectList);
     juce::PopupMenu menu;
+
+    // Logic のプラグインマネージャのカテゴリ。名前に「お気に入り」「Favorite」があるものはいちばん上にそのまま並べる
+    auto isFav = [] (const std::string& t) { const auto s = juce::String::fromUTF8 (t.c_str()); return s.contains (juce::String::fromUTF8 ("お気に入り")) || s.containsIgnoreCase ("favorite") || s.containsIgnoreCase ("favourite"); };
+    auto itemsWithTag = [this] (const std::string& t)
+    {
+        juce::PopupMenu m;
+        for (int i = 0; i < (int) effectList.size(); ++i)
+        {
+            const auto& e = effectList[(size_t) i];
+            if (std::find (e.tags.begin(), e.tags.end(), t) != e.tags.end())
+                m.addItem (i + 1, juce::String::fromUTF8 (e.name.c_str()) + "  (" + juce::String::fromUTF8 (e.manufacturer.c_str()) + ")");
+        }
+        return m;
+    };
+    bool anyFav = false;
+    for (auto& t : tagNames)
+        if (isFav (t))
+        {
+            menu.addSectionHeader (juce::String::fromUTF8 ("★ ") + juce::String::fromUTF8 (t.c_str()));
+            auto m = itemsWithTag (t);
+            for (juce::PopupMenu::MenuItemIterator it (m); it.next();) menu.addItem (it.getItem());
+            anyFav = true;
+        }
+    juce::PopupMenu cats;
+    for (auto& t : tagNames)
+        if (! isFav (t)) cats.addSubMenu (juce::String::fromUTF8 (t.c_str()), itemsWithTag (t));
+    if (anyFav || cats.getNumItems() > 0) menu.addSectionHeader ("All effects");
+    if (cats.getNumItems() > 0) menu.addSubMenu ("Logic categories", cats);
+    if (cats.getNumItems() > 0) menu.addSeparator();
+
     juce::String curManu;
     juce::PopupMenu sub;
     auto flush = [&] { if (curManu.isNotEmpty()) menu.addSubMenu (curManu, sub); sub = {}; };
@@ -545,13 +577,14 @@ void GodRackEditor::choosePlugin (juce::Component& target, std::function<void (c
         sub.addItem (i + 1, juce::String::fromUTF8 (effectList[(size_t) i].name.c_str()));
     }
     flush();
+    effectsSnapshot = effectList;   // 選んだ時に番号がずれないように
     if (effectList.empty()) menu.addItem (-1, "No AU effects found", false, false);
     if (proc.numSlots() >= gr::maxSlots) { menu = {}; menu.addItem (-1, "The rack is full (16)", false, false); }
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&target),
         [this, onPick, safe = juce::Component::SafePointer<GodRackEditor> (this)] (int r)
         {
-            if (safe == nullptr || r <= 0 || r > (int) effectList.size()) return;
-            onPick (effectList[(size_t) (r - 1)]);
+            if (safe == nullptr || r <= 0 || r > (int) effectsSnapshot.size()) return;
+            onPick (effectsSnapshot[(size_t) (r - 1)]);
         });
 }
 
