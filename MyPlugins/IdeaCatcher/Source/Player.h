@@ -101,8 +101,8 @@ public:
     struct Note { double s, e; int n, vel; };   // 秒
     ~Player() override { stop(); out.closeAudioDevice(); }
 
-    // voice = 声（fs で、notes と同じ 0 秒から）。withMidi / withVoice で鳴らすものを選ぶ
-    void play (std::vector<Note> notes, std::vector<float> voice, double voiceFs, bool withMidi, bool withVoice)
+    // voice = 声（fs で、notes と同じ 0 秒から）。withMidi / withVoice で鳴らすものを選ぶ。fromSec 秒の所から鳴らす
+    void play (std::vector<Note> notes, std::vector<float> voice, double voiceFs, bool withMidi, bool withVoice, double fromSec = 0)
     {
         stop();
         std::sort (notes.begin(), notes.end(), [] (auto& a, auto& b) { return a.s < b.s; });
@@ -111,6 +111,8 @@ public:
         vfs = voiceFs;
         if (seq.empty() && vox.empty()) return;
         if (out.getCurrentAudioDevice() == nullptr) out.initialise (0, 2, nullptr, true);
+        startSec = std::max (0.0, fromSec);
+        single = false;
         pos = 0; next = 0; synth.clear();
         playing = true;
         out.addAudioCallback (this);
@@ -123,13 +125,17 @@ public:
         playing = false;
     }
     bool isPlaying() const { return playing.load(); }
+    bool isPlayingSequence() const { return playing.load() && ! single; }   // 1 音の試し鳴らしは数えない
+    // 1 音だけ短く鳴らす（流れている曲は止める）
+    void playNote (int note) { play ({ { 0.0, 0.32, note, 96 } }, {}, 48000, true, false); single = true; }
     double seconds() const { return (double) pos.load() / std::max (1.0, synth.sr); }
 
 private:
     juce::AudioDeviceManager out;
     std::vector<Note> seq;
     std::vector<float> vox;
-    double vfs = 48000;
+    double vfs = 48000, startSec = 0;
+    bool single = false;
     std::atomic<bool> playing { false };
     bool attached = false;
     std::atomic<int64_t> pos { 0 };
@@ -142,7 +148,15 @@ private:
         for (auto& n : seq) l = std::max (l, n.e);
         return l + 0.3;
     }
-    void audioDeviceAboutToStart (juce::AudioIODevice* d) override { synth.prepare (d->getCurrentSampleRate()); attached = true; }
+    // addAudioCallback のたびに呼ばれる（鳴らし始め）。ここで始める位置を決める
+    void audioDeviceAboutToStart (juce::AudioIODevice* d) override
+    {
+        synth.prepare (d->getCurrentSampleRate());
+        attached = true;
+        pos = (int64_t) (startSec * synth.sr);
+        next = 0;
+        while (next < seq.size() && seq[next].s < startSec - 1e-6) ++next;
+    }
     void audioDeviceStopped() override {}
 
     void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outs, int numOut, int n,

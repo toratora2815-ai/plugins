@@ -33,3 +33,6 @@ info.json "quant2" / "strength"（前の "quantize" 1 = 1/16, 2 = 1/8 を読み�
 calmVelocity（80〜110）。pickupBeats（1 拍目より前の音があれば 1 小節前から、"Bar 1" マーカー）。
 EditPanel（手直し：選ぶ・↑↓・消す・J でつなぐ・⌘Z・最初の状態＝loadIdea (folder, true) で声から作り直す、4 小節表示＋ホイール）。手直ししたレイヤーは info.json の layers[i].notes に [秒, 秒, ノート, 強さ]。
 Player.h（ToySynth＋声。MIDI・声・両方の聴き比べ、鼻歌のテンポで鳴らす）。命令 "edit"。--snapshot は idea_2.png に手直しの画面
+v1.5.0: 手直しの画面に上の帯（ルーラー、rulerH 16）。クリック・ドラッグで鳴らし始める位置 cursor（拍、16 分で止まる、return で 0）、▶ は preview (…, fromBeat) → Player::play (…, fromSec)（audioDeviceAboutToStart で pos と next を決める）。
+鳴っている間に動かすと離した所から鳴らし直す。スペースは最後に押した ▶（lastPlay）。高さを変えている間（ドラッグ中・↑↓ のあと 1.2 秒）は選んだ音に音名の札、左の列もその行を黄色に、
+Player::playNote で 1 音だけ鳴らす（isPlayingSequence は試し鳴らしを数えない）。--snapshot は idea_3.png に札と ▼ の見本

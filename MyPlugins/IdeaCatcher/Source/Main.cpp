@@ -32,6 +32,8 @@ public:
                 shot ("idea_1.png");
                 c.command ("edit");
                 shot ("idea_2.png");
+                c.snapshotEditDemo();
+                shot ("idea_3.png");
                 std::cout << "midi: " << c.midiFile().getFullPathName() << std::endl;
             }
             quit();

@@ -121,7 +121,8 @@ void Hud::paint (juce::Graphics& g)
 //==============================================================================
 //==============================================================================
 // 手直しの画面。音をクリックで選ぶ（shift で足す）→ 上下にドラッグ／↑↓ で高さ、delete で消す、J で 2 音をつなぐ、⌘Z で 1 つ戻す。
-// ▶ で MIDI・声・両方を聴き比べ
+// ▶ で MIDI・声・両方を聴き比べ。上の帯（ルーラー）をクリック・ドラッグすると、鳴らし始める位置が動く（16 分で止まる、return で頭へ）。
+// 高さを変えている間は、動かした先の音名を音の横に出して、その音を短く鳴らす
 class EditPanel : public juce::Component, private juce::Timer
 {
 public:
@@ -147,6 +148,15 @@ public:
     }
 
     void clearSelection() { selected.clear(); repaint(); }
+    // 確認用（--snapshot）: 音を 2 つ選んで音名の札を出し、再生位置を 2 小節目の 3 拍目に。データは変えない
+    void snapshotDemo()
+    {
+        layout();
+        for (size_t i = 2; i < items.size() && selected.size() < 2; i += 3) selected.insert ({ items[i].layer, items[i].p.src });
+        flashUntil = juce::Time::getMillisecondCounter() + 60000;
+        cursor = 6;
+        repaint();
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -157,7 +167,7 @@ public:
         g.drawText (u8 ("手直し"), 14, 8, 120, 24, juce::Justification::centredLeft);
         g.setColour (dim);
         g.setFont (juce::FontOptions (11.0f));
-        g.drawFittedText (u8 ("クリックで選ぶ（shift で足す）・上下にドラッグで高さ・delete で消す・J でつなぐ・⌘Z で戻す"),
+        g.drawFittedText (u8 ("上の帯で再生位置・クリックで選ぶ（shift で足す）・上下にドラッグで高さ・delete で消す・J でつなぐ・⌘Z で戻す"),
                           juce::Rectangle<int> (80, 8, getWidth() - 94, 26), juce::Justification::centredLeft, 2);
 
         auto ra = roll.toFloat();
@@ -170,13 +180,26 @@ public:
             g.drawText (u8 ("音がありません"), roll, juce::Justification::centred);
             return;
         }
+        // 高さを変えている最中なら、その音（選んだ音）の高さ
+        std::set<int> hot;
+        const bool showPitch = dragging || juce::Time::getMillisecondCounter() < flashUntil;
+        if (showPitch)
+            for (auto& it : items) if (selected.count ({ it.layer, it.p.src })) hot.insert (it.p.n);
         // 行（音名）と小節線
         for (int n = loNote; n <= hiNote; ++n)
         {
             const float y = yOf (n);
             const bool white = hum::inScale (n, 0, hum::scMajor);
             if (! white) { g.setColour (bg.withAlpha (0.35f)); g.fillRect (ra.getX() + labelW, y, ra.getWidth() - labelW, rowH); }
-            if (n % 12 == 0 || rowH >= 11.0f)
+            if (hot.count (n))
+            {
+                g.setColour (amber.withAlpha (0.13f));
+                g.fillRect (ra.getX(), y, ra.getWidth(), rowH);
+                g.setColour (amber);
+                g.setFont (juce::FontOptions (juce::jmin (11.0f, juce::jmax (9.0f, rowH)), juce::Font::bold));
+                g.drawText (noteName (n), (int) ra.getX() + 3, (int) y, labelW - 4, (int) juce::jmax (rowH, 11.0f), juce::Justification::centredLeft);
+            }
+            else if (n % 12 == 0 || rowH >= 11.0f)
             {
                 g.setColour (n % 12 == 0 ? textC.withAlpha (0.8f) : dim.withAlpha (0.7f));
                 g.setFont (juce::FontOptions (juce::jmin (10.0f, rowH)));
@@ -185,15 +208,21 @@ public:
         }
         g.saveState();
         g.reduceClipRegion (roll.withTrimmedLeft (labelW));
+        // 上の帯（ルーラー）: 小節の番号。ここをクリック・ドラッグで鳴らし始める位置
+        const auto ruler = rulerArea().toFloat();
+        g.setColour (isMouseOverOrDragging() && ruler.contains (getMouseXYRelative().toFloat()) ? line.withAlpha (0.55f) : line.withAlpha (0.32f));
+        g.fillRect (ruler);
         for (int b = 0; b <= (int) lenBeats; ++b)
         {
-            g.setColour (b % 4 == 0 ? line.brighter (0.3f) : line.withAlpha (0.5f));
-            g.fillRect (xOf (b), ra.getY(), b % 4 == 0 ? 1.5f : 1.0f, ra.getHeight());
-            if (b % 4 == 0)
+            const bool bar = b % 4 == 0;
+            g.setColour (bar ? line.brighter (0.3f) : line.withAlpha (0.5f));
+            g.fillRect (xOf (b), ruler.getBottom(), bar ? 1.5f : 1.0f, ra.getBottom() - ruler.getBottom());
+            g.fillRect (xOf (b), bar ? ruler.getY() : ruler.getBottom() - 5, 1.0f, bar ? ruler.getHeight() : 5.0f);
+            if (bar)
             {
                 g.setColour (dim);
                 g.setFont (juce::FontOptions (10.0f));
-                g.drawText (juce::String (b / 4 + 1), (int) xOf (b) + 3, (int) ra.getY() + 1, 24, 12, juce::Justification::left);
+                g.drawText (juce::String (b / 4 + 1), (int) xOf (b) + 3, (int) ruler.getY(), 24, (int) ruler.getHeight(), juce::Justification::centredLeft);
             }
         }
         const juce::Colour melCol[] = { amber, violet, green, red };
@@ -205,7 +234,36 @@ public:
             g.fillRoundedRectangle (r, 2.0f);
             if (sel) { g.setColour (juce::Colours::white); g.drawRoundedRectangle (r.expanded (1.0f), 2.5f, 1.5f); }
         }
-        if (owner.player.isPlaying())
+        // 動かした先の音名（音の右上に札）
+        if (showPitch)
+        {
+            int shown = 0;
+            g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+            for (auto& it : items)
+            {
+                if (! selected.count ({ it.layer, it.p.src }) || ++shown > 12) continue;
+                const auto r = rectOf (it);
+                const auto txt = noteName (it.p.n);
+                const float w = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), txt) + 10.0f;
+                juce::Rectangle<float> tag (r.getX(), r.getY() - 16.0f, w, 14.0f);
+                if (tag.getY() < ruler.getBottom() + 1) tag.setY (r.getBottom() + 2.0f);
+                g.setColour (amber);
+                g.fillRoundedRectangle (tag, 3.0f);
+                g.setColour (bg);
+                g.drawText (txt, tag, juce::Justification::centred);
+            }
+        }
+        // 鳴らし始める位置（三角＋薄い線）と、鳴っている所（水色）
+        {
+            const float x = xOf (cursor);
+            g.setColour (textC.withAlpha (0.25f));
+            g.fillRect (x, ruler.getBottom(), 1.0f, ra.getBottom() - ruler.getBottom());
+            juce::Path tri;
+            tri.addTriangle (x - 6.0f, ruler.getY() + 1.0f, x + 6.0f, ruler.getY() + 1.0f, x, ruler.getBottom() - 1.0f);
+            g.setColour (textC.withAlpha (0.9f));
+            g.fillPath (tri);
+        }
+        if (owner.player.isPlayingSequence())
         {
             const float x = xOf (owner.player.seconds() * owner.options().bpm / 60.0);
             g.setColour (cyan);
@@ -256,7 +314,14 @@ public:
         if (k == juce::KeyPress::upKey)   { transpose (shift ? 12 : 1); return true; }
         if (k == juce::KeyPress::downKey) { transpose (shift ? -12 : -1); return true; }
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { removeSelected(); return true; }
-        if (k == juce::KeyPress::spaceKey) { press (0); return true; }
+        if (k == juce::KeyPress::spaceKey) { press (lastPlay); return true; }
+        if (k == juce::KeyPress::returnKey)
+        {
+            // 頭へ（Logic と同じ）
+            cursor = 0; viewStart = 0;
+            if (owner.player.isPlayingSequence()) owner.preview (lastPlay != 1, lastPlay != 0, cursor);
+            repaint(); return true;
+        }
         if (! cmd && (k.getKeyCode() == 'J' || k.getKeyCode() == 'j')) { joinSelected(); return true; }
         if (cmd && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { press (7); return true; }
         if (cmd && (k.getKeyCode() == 'A' || k.getKeyCode() == 'a'))
@@ -271,7 +336,16 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         grabKeyboardFocus();
-        dragging = false; moved = 0;
+        dragging = false; moved = 0; scrubbing = false;
+        if (rulerArea().toFloat().contains (e.position))
+        {
+            // 上の帯: 鳴らし始める位置を動かす（鳴っていたら、離したところから鳴らし直す）
+            scrubbing = true;
+            wasPlaying = owner.player.isPlayingSequence();
+            if (wasPlaying) owner.player.stop();
+            setCursorAt (e.position.x);
+            return;
+        }
         const auto* hit = itemAt (e.position);
         if (hit == nullptr) { if (! e.mods.isShiftDown()) selected.clear(); repaint(); return; }
         const Key key { hit->layer, hit->p.src };
@@ -282,6 +356,7 @@ public:
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (scrubbing) { setCursorAt (e.position.x); return; }
         if (! dragging || rowH <= 0) return;
         const int rows = (int) std::lround ((startY - e.position.y) / rowH);
         if (rows == moved) return;
@@ -290,12 +365,21 @@ public:
         moved = rows;
         owner.editDone();
     }
-    void mouseUp (const juce::MouseEvent&) override { dragging = false; }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (scrubbing && wasPlaying) owner.preview (lastPlay != 1, lastPlay != 0, cursor);
+        scrubbing = wasPlaying = false;
+        if (dragging) flashUntil = juce::Time::getMillisecondCounter() + 900;   // 離したあと少しだけ音名を残す
+        dragging = false;
+        repaint();
+    }
+    void mouseMove (const juce::MouseEvent&) override { repaint (roll); }
+    void mouseExit (const juce::MouseEvent&) override { repaint (roll); }
 
 private:
     using Key = std::pair<int, size_t>;   // (レイヤー, r.melody の何番目)
     struct Item { idea::Placed p; int layer; };
-    static constexpr int numButtons = 10, labelW = 30;
+    static constexpr int numButtons = 10, labelW = 30, rulerH = 16;
     MainComponent& owner;
     std::array<juce::TextButton, numButtons> buttons;
     juce::Rectangle<int> roll;
@@ -304,7 +388,19 @@ private:
     int loNote = 48, hiNote = 72, moved = 0;
     float rowH = 8, startY = 0;
     double lenBeats = 8, viewStart = 0, viewLen = 16;   // 一度に見せるのは 4 小節
-    bool dragging = false;
+    double cursor = 0;            // 鳴らし始める位置（拍、画面の左端の 0 から）
+    int lastPlay = 0;             // 最後に押した ▶（0 MIDI / 1 声 / 2 両方）。スペースはこれを鳴らす
+    juce::uint32 flashUntil = 0;  // ↑↓ で変えたあと、この時刻まで音名を出す
+    bool dragging = false, scrubbing = false, wasPlaying = false;
+
+    juce::Rectangle<int> rulerArea() const { return roll.withTrimmedLeft (labelW).removeFromTop (rulerH); }
+    void setCursorAt (float x)
+    {
+        const float x0 = (float) roll.getX() + labelW, w = (float) roll.getWidth() - labelW - 4;
+        const double b = viewStart + (double) ((x - x0) / w) * std::max (1.0, viewLen);
+        cursor = juce::jlimit (0.0, lenBeats, std::round (b * 4.0) / 4.0);   // 16 分で止まる
+        repaint();
+    }
 
     void timerCallback() override
     {
@@ -316,7 +412,11 @@ private:
                 viewStart = juce::jlimit (0.0, std::max (0.0, lenBeats - viewLen), std::floor (b / 4.0) * 4.0);
             repaint();
         }
-        else if (isMouseButtonDown()) repaint();
+        else if (isMouseButtonDown() || flashUntil != 0)
+        {
+            if (flashUntil != 0 && juce::Time::getMillisecondCounter() >= flashUntil) flashUntil = 0;
+            repaint();
+        }
     }
 
     void layout()
@@ -337,11 +437,12 @@ private:
         lenBeats = std::ceil (lenBeats / 4.0) * 4.0;
         viewLen = std::min (16.0, lenBeats);
         viewStart = juce::jlimit (0.0, std::max (0.0, lenBeats - viewLen), viewStart);
+        cursor = juce::jlimit (0.0, lenBeats, cursor);
         if (hi < lo) { lo = 60; hi = 72; }
         lo -= 2; hi += 2;
         while (hi - lo < 14) { --lo; ++hi; }
         loNote = juce::jlimit (0, 127, lo); hiNote = juce::jlimit (0, 127, hi);
-        rowH = (float) roll.getHeight() / (float) (hiNote - loNote + 1);
+        rowH = (float) (roll.getHeight() - rulerH) / (float) (hiNote - loNote + 1);
         // 消した音を選んだままにしない
         for (auto it = selected.begin(); it != selected.end();)
             it = (it->first < (int) Ls.size() && it->second < Ls[(size_t) it->first].r.melody.size()) ? std::next (it) : selected.erase (it);
@@ -351,7 +452,7 @@ private:
         const float x0 = (float) roll.getX() + labelW, w = (float) roll.getWidth() - labelW - 4;
         return x0 + (float) ((beat - viewStart) / std::max (1.0, viewLen)) * w;
     }
-    float yOf (int n) const { return (float) roll.getY() + (float) (hiNote - n) * rowH; }
+    float yOf (int n) const { return (float) (roll.getY() + rulerH) + (float) (hiNote - n) * rowH; }
     juce::Rectangle<float> rectOf (const Item& it) const
     {
         const float x0 = xOf (it.p.b0), x1 = xOf (it.p.b1);
@@ -365,17 +466,27 @@ private:
         return nullptr;
     }
 
-    // 選んだ音（なければ全部）を半音ずつ
+    // 選んだ音（なければ全部）を半音ずつ。選んだ音があれば、動かした先の音を短く鳴らして音名を出す
     void shift (int d)
     {
         auto& Ls = owner.layers();
+        int hear = -1;
         for (size_t l = 0; l < Ls.size(); ++l)
         {
             auto& mel = Ls[l].r.melody;
             bool any = false;
             for (size_t i = 0; i < mel.size(); ++i)
-                if (selected.empty() || selected.count ({ (int) l, i })) { mel[i].n = juce::jlimit (0, 127, mel[i].n + d); any = true; }
+                if (selected.empty() || selected.count ({ (int) l, i }))
+                {
+                    mel[i].n = juce::jlimit (0, 127, mel[i].n + d); any = true;
+                    if (! selected.empty() && hear < 0) hear = mel[i].n;
+                }
             if (any) Ls[l].edited = true;
+        }
+        if (hear >= 0)
+        {
+            owner.auditionNote (hear);
+            flashUntil = juce::Time::getMillisecondCounter() + 1200;
         }
     }
     void transpose (int d)
@@ -428,8 +539,8 @@ private:
         switch (i)
         {
             case 0: case 1: case 2:
-                if (owner.player.isPlaying()) owner.player.stop();
-                else owner.preview (i != 1, i != 0);
+                if (owner.player.isPlayingSequence()) owner.player.stop();
+                else { lastPlay = i; owner.preview (i != 1, i != 0, cursor); }
                 break;
             case 3: transpose (1); break;
             case 4: transpose (-1); break;
@@ -1446,6 +1557,8 @@ void MainComponent::showQuantMenu()
     });
 }
 
+void MainComponent::snapshotEditDemo() { if (editor != nullptr) editor->snapshotDemo(); }
+
 void MainComponent::openEditor()
 {
     if (! cur.valid || state != Done) return;
@@ -1500,7 +1613,13 @@ void MainComponent::revertEdits()
 }
 
 // 試し聴き：MIDI は鼻歌のテンポで鳴らす（声と同じ速さ）。0 秒 = ファイルの頭（弱起があれば 1 小節前）
-void MainComponent::preview (bool midi, bool voice)
+void MainComponent::auditionNote (int note)
+{
+    if (player.isPlayingSequence()) return;
+    player.playNote (note);
+}
+
+void MainComponent::preview (bool midi, bool voice, double fromBeat)
 {
     player.stop();
     if (! cur.valid) return;
@@ -1534,7 +1653,7 @@ void MainComponent::preview (bool midi, bool voice)
         for (auto v : mix) pk = std::max (pk, std::abs (v));
         if (pk > 0) for (auto& v : mix) v *= 0.7f / pk;
     }
-    player.play (std::move (ns), std::move (mix), outFs, midi, voice);
+    player.play (std::move (ns), std::move (mix), outFs, midi, voice, std::max (0.0, fromBeat) * spb);
 }
 
 void MainComponent::refreshRecent()

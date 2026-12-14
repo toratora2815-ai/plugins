@@ -157,7 +157,9 @@ public:
     void editDone();                // 手直しのあと（MIDI と info.json を書き直す）
     bool undoEdit();
     void revertEdits();             // 録ったままに戻す（声から作り直す）
-    void preview (bool midi, bool voice);
+    void preview (bool midi, bool voice, double fromBeat = 0);   // fromBeat = 手直しの画面の拍（1 小節目より前の音があればその分ずれた位置）
+    void auditionNote (int note);
+    void snapshotEditDemo();   // 確認用（--snapshot の idea_3.png）   // 1 音だけ短く鳴らす（手直しで高さを変えたとき）
     Player player;
     void closeEditor();
     juce::String keyText() const { return shortKey (cur.o.key, cur.o.minor); }
