@@ -168,6 +168,7 @@ private:
     std::unique_ptr<EditPanel> editor;
     std::vector<std::vector<idea::Layer>> undoStack;
     void openEditor();
+    std::vector<Player::Note> previewNotes() const;
 
     void updateHud();
     void flashHud (const juce::String& big, const juce::String& small, juce::Colour c, double seconds = 3.5);

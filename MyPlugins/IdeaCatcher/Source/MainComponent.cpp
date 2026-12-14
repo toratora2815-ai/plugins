@@ -128,11 +128,13 @@ class EditPanel : public juce::Component, private juce::Timer
 public:
     explicit EditPanel (MainComponent& o) : owner (o)
     {
-        const char* labels[] = { "▶ MIDI", "▶ 声", "▶ 両方", "↑", "↓", "消す", "つなぐ", "1 つ戻す", "最初の状態", "閉じる" };
+        const char* labels[] = { "▶ MIDI", "▶ 声", "▶ 両方", "↑", "↓", "消す", "つなぐ", "1 つ戻す", "最初の状態", "閉じる",
+                                 "5秒戻し", "▶ 再生", "■ 停止", "5秒送り" };
         const char* tips[] = { "できた MIDI を鳴らす（スペース）", "録った声を鳴らす", "声と MIDI を一緒に鳴らして聴き比べる",
                                "半音上げる（↑ キー、shift で 1 オクターブ）。選んでいなければ全部", "半音下げる（↓ キー、shift で 1 オクターブ）。選んでいなければ全部",
                                "選んだ音を消す（delete）", "選んだ音を 1 つの音にまとめる（J）。割れた音を直すとき",
-                               "1 つ前に戻す（⌘Z）", "手直しを全部やめて、録ったままに戻す", "閉じる（esc）。直した内容は MIDI に残ります" };
+                               "1 つ前に戻す（⌘Z）", "手直しを全部やめて、録ったままに戻す", "閉じる（esc）。直した内容は MIDI に残ります",
+                               "5 秒戻す", "最後に選んだ音で再生（スペース）", "今の位置で停止（スペース）", "5 秒進める" };
         for (int i = 0; i < numButtons; ++i)
         {
             auto& b = buttons[(size_t) i];
@@ -143,6 +145,7 @@ public:
             b.onClick = [this, i] { press (i); };
             addAndMakeVisible (b);
         }
+        buttons[0].setToggleState (true, juce::dontSendNotification);
         setWantsKeyboardFocus (true);
         startTimerHz (30);
     }
@@ -298,9 +301,14 @@ public:
         auto b2 = r.removeFromBottom (28);
         r.removeFromBottom (6);
         auto b1 = r.removeFromBottom (28);
+        r.removeFromBottom (6);
+        auto transport = r.removeFromBottom (30);
         r.removeFromBottom (8);
         roll = r;
         auto put = [] (juce::Rectangle<int>& row, juce::Component& c, int w, int gap) { c.setBounds (row.removeFromLeft (w)); row.removeFromLeft (gap); };
+        const int width = (transport.getWidth() - 12) / 4;
+        for (int i = backFive; i <= forwardFive; ++i)
+            put (transport, buttons[(size_t) i], width, 4);
         put (b1, buttons[0], 76, 4); put (b1, buttons[1], 60, 4); put (b1, buttons[2], 70, 14);
         put (b1, buttons[3], 40, 4); put (b1, buttons[4], 40, 4);
         put (b2, buttons[5], 60, 4); put (b2, buttons[6], 70, 14); put (b2, buttons[7], 84, 4); put (b2, buttons[8], 90, 4);
@@ -314,7 +322,7 @@ public:
         if (k == juce::KeyPress::upKey)   { transpose (shift ? 12 : 1); return true; }
         if (k == juce::KeyPress::downKey) { transpose (shift ? -12 : -1); return true; }
         if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { removeSelected(); return true; }
-        if (k == juce::KeyPress::spaceKey) { press (lastPlay); return true; }
+        if (k == juce::KeyPress::spaceKey) { press (owner.player.isPlayingSequence() ? stopButton : playButton); return true; }
         if (k == juce::KeyPress::returnKey)
         {
             // 頭へ（Logic と同じ）
@@ -379,7 +387,8 @@ public:
 private:
     using Key = std::pair<int, size_t>;   // (レイヤー, r.melody の何番目)
     struct Item { idea::Placed p; int layer; };
-    static constexpr int numButtons = 10, labelW = 30, rulerH = 16;
+    enum { backFive = 10, playButton, stopButton, forwardFive, numButtons };
+    static constexpr int labelW = 30, rulerH = 16;
     MainComponent& owner;
     std::array<juce::TextButton, numButtons> buttons;
     juce::Rectangle<int> roll;
@@ -402,14 +411,52 @@ private:
         repaint();
     }
 
+    double positionBeats() const
+    {
+        return owner.player.isPlayingSequence() ? owner.player.seconds() * owner.options().bpm / 60.0 : cursor;
+    }
+
+    double endBeat() const
+    {
+        double end = 0;
+        if (lastPlay != 1)
+            for (const auto& it : items) end = std::max (end, it.p.b1);
+        if (lastPlay != 0)
+        {
+            const double bpm = owner.options().bpm;
+            const double pick = idea::pickupBeats (owner.layers(), owner.options());
+            for (const auto& layer : owner.layers())
+                end = std::max (end, pick + (layer.r.seconds - idea::effectiveGrid (layer, bpm)) * bpm / 60.0);
+        }
+        return end;
+    }
+
+    void follow (double beat)
+    {
+        if (beat < viewStart || beat > viewStart + viewLen * 0.9)
+            viewStart = juce::jlimit (0.0, std::max (0.0, lenBeats - viewLen), std::floor (beat / 4.0) * 4.0);
+    }
+
+    void startPlayback()
+    {
+        if (cursor >= endBeat()) cursor = 0;
+        follow (cursor);
+        owner.preview (lastPlay != 1, lastPlay != 0, cursor);
+    }
+
     void timerCallback() override
     {
-        if (owner.player.isPlaying())
+        const bool running = owner.player.isPlayingSequence();
+        if (buttons[playButton].getToggleState() != running)
+        {
+            buttons[playButton].setToggleState (running, juce::dontSendNotification);
+            if (! running) follow (cursor);
+            repaint();
+        }
+        if (running)
         {
             // 再生している所が見えるように
-            const double b = owner.player.seconds() * owner.options().bpm / 60.0;
-            if (b < viewStart || b > viewStart + viewLen * 0.9)
-                viewStart = juce::jlimit (0.0, std::max (0.0, lenBeats - viewLen), std::floor (b / 4.0) * 4.0);
+            follow (positionBeats());
             repaint();
         }
         else if (isMouseButtonDown() || flashUntil != 0)
@@ -434,6 +481,7 @@ private:
                 lo = std::min (lo, p.n); hi = std::max (hi, p.n);
                 lenBeats = std::max (lenBeats, p.b1);
             }
+        lenBeats = std::max (lenBeats, endBeat());
         lenBeats = std::ceil (lenBeats / 4.0) * 4.0;
         viewLen = std::min (16.0, lenBeats);
         viewStart = juce::jlimit (0.0, std::max (0.0, lenBeats - viewLen), viewStart);
@@ -539,9 +587,31 @@ private:
         switch (i)
         {
             case 0: case 1: case 2:
-                if (owner.player.isPlayingSequence()) owner.player.stop();
-                else { lastPlay = i; owner.preview (i != 1, i != 0, cursor); }
+                if (owner.player.isPlayingSequence() && lastPlay == i) { press (stopButton); return; }
+                cursor = positionBeats();
+                lastPlay = i;
+                for (int mode = 0; mode < 3; ++mode)
+                    buttons[(size_t) mode].setToggleState (mode == i, juce::dontSendNotification);
+                startPlayback();
                 break;
+            case playButton:
+                if (! owner.player.isPlayingSequence()) startPlayback();
+                break;
+            case stopButton:
+                cursor = positionBeats();
+                owner.player.stop();
+                follow (cursor);
+                break;
+            case backFive: case forwardFive:
+            {
+                const bool running = owner.player.isPlayingSequence();
+                const double end = endBeat();
+                cursor = juce::jlimit (0.0, end, positionBeats() + (i == backFive ? -5.0 : 5.0) * owner.options().bpm / 60.0);
+                follow (cursor);
+                if (cursor >= end) owner.player.stop();
+                else if (running) startPlayback();
+                break;
+            }
             case 3: transpose (1); break;
             case 4: transpose (-1); break;
             case 5: removeSelected(); break;
@@ -1588,6 +1658,7 @@ void MainComponent::beginEdit()
 void MainComponent::editDone()
 {
     if (! cur.valid) return;
+    if (player.isPlayingSequence()) player.updateNotes (previewNotes());
     writeMidi();
     saveInfo();
     refreshRecent();
@@ -1615,8 +1686,18 @@ void MainComponent::revertEdits()
 // 試し聴き：MIDI は鼻歌のテンポで鳴らす（声と同じ速さ）。0 秒 = ファイルの頭（弱起があれば 1 小節前）
 void MainComponent::auditionNote (int note)
 {
-    if (player.isPlayingSequence()) return;
     player.playNote (note);
+}
+
+std::vector<Player::Note> MainComponent::previewNotes() const
+{
+    const double spb = 60.0 / cur.o.bpm;
+    const double pick = idea::pickupBeats (cur.layers, cur.o);
+    std::vector<Player::Note> ns;
+    for (auto& L : cur.layers)
+        for (auto& p : idea::place (L, cur.o))
+            ns.push_back ({ (p.b0 + pick) * spb, (p.b1 + pick) * spb, p.n, p.vel });
+    return ns;
 }
 
 void MainComponent::preview (bool midi, bool voice, double fromBeat)
@@ -1625,10 +1706,7 @@ void MainComponent::preview (bool midi, bool voice, double fromBeat)
     if (! cur.valid) return;
     const double spb = 60.0 / cur.o.bpm;
     const double pick = idea::pickupBeats (cur.layers, cur.o);
-    std::vector<Player::Note> ns;
-    for (auto& L : cur.layers)
-        for (auto& p : idea::place (L, cur.o))
-            ns.push_back ({ (p.b0 + pick) * spb, (p.b1 + pick) * spb, p.n, p.vel });
+    auto ns = previewNotes();
     std::vector<float> mix;
     double outFs = 48000;
     if (voice)

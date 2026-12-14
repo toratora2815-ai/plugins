@@ -112,7 +112,7 @@ public:
         if (seq.empty() && vox.empty()) return;
         if (out.getCurrentAudioDevice() == nullptr) out.initialise (0, 2, nullptr, true);
         startSec = std::max (0.0, fromSec);
-        single = false;
+        midiEnabled = withMidi;
         pos = 0; next = 0; synth.clear();
         playing = true;
         out.addAudioCallback (this);
@@ -123,11 +123,33 @@ public:
         out.removeAudioCallback (this);
         attached = false;
         playing = false;
+        pendingPitch = -1;
+        monitor.clear();
+        monitorSample = fade = 0;
+        updateReady = false;
     }
-    bool isPlaying() const { return playing.load(); }
-    bool isPlayingSequence() const { return playing.load() && ! single; }   // 1 音の試し鳴らしは数えない
-    // 1 音だけ短く鳴らす（流れている曲は止める）
-    void playNote (int note) { play ({ { 0.0, 0.32, note, 96 } }, {}, 48000, true, false); single = true; }
+    bool isPlayingSequence() const { return playing.load(); }
+
+    // 試聴は曲の時計とは独立。ドラッグが速いときは最後の高さだけを渡す。
+    void playNote (int note)
+    {
+        if (! attached)
+        {
+            if (out.getCurrentAudioDevice() == nullptr) out.initialise (0, 2, nullptr, true);
+            out.addAudioCallback (this);
+        }
+        pendingPitch = note;
+    }
+
+    void updateNotes (std::vector<Note> notes)
+    {
+        if (! isPlayingSequence() || ! midiEnabled) return;
+        std::sort (notes.begin(), notes.end(), [] (auto& a, auto& b) { return a.s < b.s; });
+        const juce::SpinLock::ScopedLockType lock (updateLock);
+        pendingSeq.swap (notes);
+        updateReady = true;
+    }
+
     double seconds() const { return (double) pos.load() / std::max (1.0, synth.sr); }
 
 private:
@@ -135,7 +157,12 @@ private:
     std::vector<Note> seq;
     std::vector<float> vox;
     double vfs = 48000, startSec = 0;
-    bool single = false;
+    bool midiEnabled = false, updateReady = false;
+    juce::SpinLock updateLock;
+    std::vector<Note> pendingSeq;
+    std::atomic<int> pendingPitch { -1 };
+    ToySynth monitor;
+    float monitorSample = 0, fade = 0;
     std::atomic<bool> playing { false };
     bool attached = false;
     std::atomic<int64_t> pos { 0 };
@@ -152,10 +179,16 @@ private:
     void audioDeviceAboutToStart (juce::AudioIODevice* d) override
     {
         synth.prepare (d->getCurrentSampleRate());
+        monitor.prepare (d->getCurrentSampleRate());
         attached = true;
         pos = (int64_t) (startSec * synth.sr);
         next = 0;
-        while (next < seq.size() && seq[next].s < startSec - 1e-6) ++next;
+        if (! playing.load()) return;
+        while (next < seq.size() && seq[next].s < startSec - 1e-6)
+        {
+            const auto& note = seq[next++];
+            if (note.e > startSec) synth.start (note.n, note.vel, false, note.e - startSec);
+        }
     }
     void audioDeviceStopped() override {}
 
@@ -163,20 +196,48 @@ private:
                                            const juce::AudioIODeviceCallbackContext&) override
     {
         for (int c = 0; c < numOut; ++c) if (outs[c] != nullptr) juce::FloatVectorOperations::clear (outs[c], n);
-        if (! playing.load()) return;
+        const int pitch = pendingPitch.exchange (-1);
+        if (pitch >= 0)
+        {
+            fade = monitorSample;   // 高速ドラッグ時に波形が途切れないようにする
+            monitor.clear();
+            monitor.start (pitch, 96, false, 0.32);
+        }
+        const bool running = playing.load();
+        if (! running && monitor.voices.empty()) return;
         const double sr = synth.sr;
-        const int64_t endAt = (int64_t) (length() * sr);
         int64_t p = pos.load();
+        if (running)
+        {
+            // 音声側では待たず、古い配列の解放も編集側に任せる。
+            const juce::SpinLock::ScopedTryLockType lock (updateLock);
+            if (lock.isLocked() && updateReady)
+            {
+                seq.swap (pendingSeq);
+                updateReady = false;
+                next = 0;
+                while (next < seq.size() && (int64_t) (seq[next].s * sr) < p) ++next;
+            }
+        }
+        const int64_t endAt = running ? (int64_t) (length() * sr) : 0;
         const double ratio = vfs / sr;
         for (int i = 0; i < n; ++i, ++p)
         {
-            while (next < seq.size() && (int64_t) (seq[next].s * sr) <= p)
+            while (running && next < seq.size() && (int64_t) (seq[next].s * sr) <= p)
             {
                 const auto& s = seq[next++];
                 synth.start (s.n, s.vel, false, s.e - s.s);
             }
-            float v = seq.empty() ? 0.0f : synth.next() * 0.8f;
-            if (! vox.empty())
+            float v = ! running || seq.empty() ? 0.0f : synth.next() * 0.8f;
+            if (! monitor.voices.empty())
+            {
+                monitorSample = monitor.next() * 0.8f + fade;
+                fade *= 0.98f;
+                if (std::abs (fade) < 1.0e-6f) fade = 0;
+                v = std::clamp (v + monitorSample, -1.0f, 1.0f);
+                if (monitor.voices.empty()) monitorSample = 0;
+            }
+            if (running && ! vox.empty())
             {
                 const double x = (double) p * ratio;
                 const auto k = (size_t) x;
@@ -184,6 +245,7 @@ private:
             }
             for (int c = 0; c < numOut; ++c) if (outs[c] != nullptr) outs[c][i] = v;
         }
+        if (! running) return;
         pos = p;
         if (p > endAt) playing = false;
     }

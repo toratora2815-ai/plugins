@@ -36,3 +36,4 @@ Player.h（ToySynth＋声。MIDI・声・両方の聴き比べ、鼻歌のテン
 v1.5.0: 手直しの画面に上の帯（ルーラー、rulerH 16）。クリック・ドラッグで鳴らし始める位置 cursor（拍、16 分で止まる、return で 0）、▶ は preview (…, fromBeat) → Player::play (…, fromSec)（audioDeviceAboutToStart で pos と next を決める）。
 鳴っている間に動かすと離した所から鳴らし直す。スペースは最後に押した ▶（lastPlay）。高さを変えている間（ドラッグ中・↑↓ のあと 1.2 秒）は選んだ音に音名の札、左の列もその行を黄色に、
 Player::playNote で 1 音だけ鳴らす（isPlayingSequence は試し鳴らしを数えない）。--snapshot は idea_3.png に札と ▼ の見本
+v1.6.0: 手直しに再生・停止・5秒戻し・5秒送りを追加。再生中も別の ToySynth で移動先の音を試聴し、未再生の MIDI を更新。
