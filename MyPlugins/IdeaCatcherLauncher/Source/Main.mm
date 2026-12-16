@@ -22,11 +22,12 @@ static NSString *const appID = @"com.myplugins.ideacatcher";
     if (@available(macOS 13.0, *)) {
         SMAppService *service = SMAppService.mainAppService;
         NSError *error = nil;
-        if (enabled && service.status == SMAppServiceStatusNotRegistered)
+        if (enabled && service.status != SMAppServiceStatusEnabled && service.status != SMAppServiceStatusRequiresApproval)
             [service registerAndReturnError:&error];
         else if (!enabled)
             [service unregisterAndReturnError:&error];
         self.login.state = service.status == SMAppServiceStatusEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+        NSLog(@"Launcher login status: %ld", (long)service.status);
         if (error) [self alert:error.localizedDescription];
         else if (service.status == SMAppServiceStatusRequiresApproval)
             [self alert:@"システム設定の「ログイン項目」で Idea Catcher Launcher を許可してください。"];
@@ -39,13 +40,18 @@ static NSString *const appID = @"com.myplugins.ideacatcher";
 
 - (void)refresh {
     // 本体には録音状態を表示する電球がある。終了時だけこちらを出す。
-    self.item.visible = [NSRunningApplication runningApplicationsWithBundleIdentifier:appID].count == 0;
+    BOOL visible = [NSRunningApplication runningApplicationsWithBundleIdentifier:appID].count == 0;
+    if (self.item.visible == visible) return;
+    self.item.visible = visible;
+    NSLog(@"Launcher bulb visible: %d", self.item.visible);
 }
 
-- (void)appChanged:(NSNotification *)notification {
-    NSRunningApplication *app = notification.userInfo[NSWorkspaceApplicationKey];
-    if ([app.bundleIdentifier isEqualToString:appID])
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                        change:(NSDictionary *)change context:(void *)context {
+    if (object == NSWorkspace.sharedWorkspace && [keyPath isEqualToString:@"runningApplications"])
         dispatch_async(dispatch_get_main_queue(), ^{ [self refresh]; });
+    else
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
 }
 
 - (void)openIdea:(NSMenuItem *)sender {
@@ -106,10 +112,9 @@ static NSString *const appID = @"com.myplugins.ideacatcher";
     for (NSMenuItem *entry in menu.itemArray)
         if (!entry.separatorItem && entry.action != @selector(terminate:)) entry.target = self;
     self.item.menu = menu;
-    NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
-    for (NSString *name in @[NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification])
-        [center addObserver:self selector:@selector(appChanged:) name:name object:nil];
+    [NSWorkspace.sharedWorkspace addObserver:self forKeyPath:@"runningApplications" options:0 context:nil];
     [self refresh];
+    NSLog(@"Launcher initial bulb visible: %d", self.item.visible);
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--enable-login"]) [self setLoginEnabled:YES];
 }
 @end
