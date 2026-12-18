@@ -36,12 +36,17 @@ SlotCard::SlotCard (GodRackEditor& e, int u) : uid (u), ed (e)
                                          { if (safe != nullptr) p.removeSlot (i); });
     };
     foldBtn.onClick = [this] { setOpen (false); };
+    clip = gr::clipCreate();
+    addChildComponent (vbar);
+    vbar.addListener (this);
+    vbar.setAutoHide (false);
+    vbar.setColour (juce::ScrollBar::thumbColourId, grui::dim);
     if (auto* s = ed.proc.slotByUid (uid)) open = s->open;
     if (open) makeHosted();
     refresh();
 }
 
-SlotCard::~SlotCard() { dropHosted(); }
+SlotCard::~SlotCard() { dropHosted(); gr::clipDestroy (clip); }
 
 int SlotCard::index() const
 {
@@ -97,7 +102,20 @@ void SlotCard::refresh()
 int SlotCard::preferredWidth() const
 {
     if (! open) return stripW;
-    return juce::jmax (300, hosted != nullptr ? hosted->getWidth() + 16 : 300);
+    const int bar = vbar.isVisible() ? 16 : 0;
+    return juce::jmax (300, hosted != nullptr ? hosted->getWidth() + 16 + bar : 300);
+}
+
+void SlotCard::updateClip (juce::Rectangle<int> visibleInPeer)
+{
+    lastVisible = visibleInPeer;
+    auto* peer = getPeer();
+    if (peer == nullptr || clip == nullptr) return;
+    // カードの本体（見出しの下）∩ ラックの見えている所
+    auto body = peer->getAreaCoveredBy (*this).withTrimmedTop (headerH).withTrimmedBottom (8).reduced (8, 0);
+    if (vbar.isVisible()) body = body.withTrimmedRight (8);
+    const auto r = (open && hosted != nullptr && hostedShown) ? body.getIntersection (visibleInPeer) : juce::Rectangle<int>();
+    gr::clipUpdate (clip, *this, r, hosted.get());
 }
 
 void SlotCard::showHosted (bool show)
@@ -131,7 +149,7 @@ void SlotCard::checkFollows()
 bool SlotCard::fitTo (int availW, int availH)
 {
     if (hosted == nullptr || natural.x <= 0 || natural.y <= 0) { tooTall = false; return true; }
-    if (fixedSize) { tooTall = hosted->getHeight() > availH; return ! tooTall; }
+    if (fixedSize) { tooTall = hosted->getHeight() > availH; return true; }   // 高すぎる分は縦スクロール
     // 縦横の比を保って、カードの中いっぱいに（Pro-Q などは広がる。1 画面に 1 個でもよい＝横スクロールで見る）
     const double sc = juce::jmin (availW / (double) natural.x, availH / (double) natural.y);
     const juce::Point<int> want { juce::jmax (1, (int) std::floor (natural.x * sc)), juce::jmax (1, (int) std::floor (natural.y * sc)) };
@@ -145,7 +163,7 @@ bool SlotCard::fitTo (int availW, int availH)
         juce::Timer::callAfterDelay (400, [safe = juce::Component::SafePointer<SlotCard> (this)] { if (safe != nullptr) safe->checkFollows(); });
     }
     tooTall = hosted->getHeight() > availH;
-    return ! tooTall;
+    return true;
 }
 
 void SlotCard::resized()
@@ -157,7 +175,22 @@ void SlotCard::resized()
     foldBtn.setBounds (h.removeFromRight (48)); h.removeFromRight (4);
     rightBtn.setBounds (h.removeFromRight (28)); h.removeFromRight (2);
     leftBtn.setBounds (h.removeFromRight (28));
-    if (hosted != nullptr) hosted->setTopLeftPosition (8, headerH);
+    if (hosted != nullptr)
+    {
+        // 高すぎる画面は右の縦バーで送る（はみ出た所は切り抜いて隠す）
+        const int bodyH = getHeight() - headerH - 8;
+        const bool tall = hosted->getHeight() > bodyH + 1;
+        vbar.setVisible (tall);
+        if (tall)
+        {
+            vbar.setBounds (getWidth() - 14, headerH, 10, bodyH);
+            vbar.setRangeLimits (0.0, (double) hosted->getHeight());
+            vbar.setCurrentRange (juce::jlimit (0.0, (double) (hosted->getHeight() - bodyH), (double) vOff), (double) bodyH, juce::dontSendNotification);
+            vOff = (int) vbar.getCurrentRangeStart();
+        }
+        else vOff = 0;
+        hosted->setTopLeftPosition (8, headerH - vOff);
+    }
 }
 
 void SlotCard::paint (juce::Graphics& g)
@@ -210,9 +243,7 @@ void SlotCard::paint (juce::Graphics& g)
     juce::String msg;
     if (s->loading) msg = "Loading...";
     else if (s->error.isNotEmpty()) msg = "Could not open on this Mac: " + s->error + "\n(the saved settings are kept)";
-    else if (hosted != nullptr && ! hostedShown && tooTall)
-        msg = name + "\n(this window can't be resized and is taller than the space)";
-    else if (hosted != nullptr && ! hostedShown) msg = name + "\n(scroll to see the whole window)";
+
     if (msg.isNotEmpty())
     {
         g.setColour (grui::bg);
@@ -317,11 +348,15 @@ void RackArea::layout()
         const bool fits = ! c->isOpen() || c->fitTo (viewW - 2 * pad - 16, cardH - SlotCard::headerH - 8);
         const int w = c->preferredWidth();
         c->setBounds (x, pad, w, cardH);
-        // 本物の画面は、全部見えているときだけ出す（はみ出した分は Mac の画面部品が切り抜けないため）
-        c->showHosted (fits && x >= 0 && x + w <= viewW);
+        c->showHosted (fits);   // 一部だけ見えていても出す（見えない所は切り抜く）
         x += w + gap;
     }
     addBtn.setBounds (x, pad, 90, cardH);
+    if (auto* peer = getPeer())
+    {
+        const auto vis = peer->getAreaCoveredBy (*this).withTrimmedBottom (GodRackEditor::barH + 4);
+        for (auto& c : cards) c->updateClip (vis);
+    }
     repaint();
 }
 

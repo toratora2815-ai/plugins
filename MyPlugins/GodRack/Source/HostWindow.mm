@@ -83,3 +83,47 @@ bool gr::pluginViewFollows (juce::Component& hosted, juce::Point<int>& inner)
     inner = { (int) sf.size.width, (int) sf.size.height };
     return false;
 }
+
+@interface GodRackClipView_1 : NSView
+@end
+@implementation GodRackClipView_1
+- (BOOL) isFlipped { return YES; }
+- (NSView*) hitTest: (NSPoint) p
+{
+    NSView* v = [super hitTest: p];
+    return v == self ? nil : v;   // 何もない所のクリックは下の God Rack へ
+}
+@end
+
+void* gr::clipCreate()
+{
+    GodRackClipView_1* v = [[GodRackClipView_1 alloc] initWithFrame: NSMakeRect (0, 0, 1, 1)];
+    if ([v respondsToSelector: @selector (setClipsToBounds:)])
+        [v setValue: @YES forKey: @"clipsToBounds"];   // macOS 14 から既定で切り抜かないので
+    return (void*) v;
+}
+
+void gr::clipDestroy (void* c)
+{
+    auto* v = (NSView*) c;
+    if (v == nil) return;
+    [v removeFromSuperview];
+    [v release];
+}
+
+void gr::clipUpdate (void* c, juce::Component& any, juce::Rectangle<int> r, juce::Component* hosted)
+{
+    auto* clip = (NSView*) c;
+    auto* peer = any.getPeer();
+    if (clip == nil || peer == nullptr) return;
+    auto* peerView = (NSView*) peer->getNativeHandle();
+    if ([clip superview] != peerView) [peerView addSubview: clip];
+    r = r.withWidth (juce::jmax (0, r.getWidth())).withHeight (juce::jmax (0, r.getHeight()));
+    [clip setFrame: NSMakeRect (r.getX(), r.getY(), r.getWidth(), r.getHeight())];
+    [clip setBoundsOrigin: NSMakePoint (r.getX(), r.getY())];   // 中の座標 = 画面全体の座標
+    [clip setHidden: r.isEmpty()];
+    if (hosted != nullptr)
+        if (auto* nvc = findNSViewComponent (*hosted))
+            if (auto* v = (NSView*) nvc->getView(); v != nil && [v superview] != clip && [v superview] != nil)
+                [clip addSubview: v];
+}

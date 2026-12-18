@@ -16,7 +16,7 @@ namespace grui
 class GodRackEditor;
 
 // 中の 1 個: 閉じているときは細い帯、開いているときは本物の画面
-class SlotCard : public juce::Component, private juce::ComponentListener
+class SlotCard : public juce::Component, private juce::ComponentListener, private juce::ScrollBar::Listener
 {
 public:
     SlotCard (GodRackEditor& e, int uid);
@@ -28,7 +28,8 @@ public:
     int preferredWidth() const;
     int editorHeight() const { return hosted != nullptr ? natural.y : 0; }   // 画面の本来の高さ（縮める前）
     bool fitTo (int availW, int availH);   // 大きさを変えられる画面は、場所いっぱいに広げる／縮める（変えられず入らない時は false）
-    void showHosted (bool show);   // はみ出している間は本物の画面を隠す（Mac の画面部品は切り抜けないため）
+    void showHosted (bool show);
+    void updateClip (juce::Rectangle<int> visibleInPeer);   // 本物の画面を、カードの中で見えている所だけに切り抜く
     void dropHosted();
     void refresh();
 
@@ -40,6 +41,7 @@ public:
 
 private:
     void componentMovedOrResized (juce::Component&, bool, bool wasResized) override;
+    void scrollBarMoved (juce::ScrollBar*, double v) override { vOff = (int) v; resized(); updateClip (lastVisible); }
     void makeHosted();
     int index() const;
     void showMenu();
@@ -47,6 +49,10 @@ private:
     GodRackEditor& ed;
     bool open = false;
     bool hostedShown = true, tooTall = false;
+    void* clip = nullptr;              // 切り抜きの入れ物（HostWindow.mm）
+    juce::ScrollBar vbar { true };     // 中の画面が高すぎる時の縦スクロール
+    int vOff = 0;
+    juce::Rectangle<int> lastVisible;
     juce::Point<int> natural;          // 画面の本来の大きさ
     juce::Point<int> lastRequest;      // こちらから頼んだ大きさ
     juce::Point<int> lastTry { -1, -1 };

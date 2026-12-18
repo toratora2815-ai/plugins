@@ -28,3 +28,13 @@ namespace gr
 // ついてこない（中身が元の大きさのまま＝はみ出しが切れる）なら false と、中身の本当の大きさ
 bool pluginViewFollows (juce::Component& hostedEditor, juce::Point<int>& innerSize);
 }
+
+namespace gr
+{
+// 中のプラグインの画面（Mac の部品）を、四角の中だけに切り抜いて見せるための入れ物。
+// 入れ物の中の座標は God Rack の画面全体の座標のまま（JUCE が置く位置をそのまま使える）
+void* clipCreate();
+void clipDestroy (void* clip);
+// rectInPeer: 見せる四角（God Rack の画面全体の座標）。hosted の中の Mac の部品をこの入れ物に入れる
+void clipUpdate (void* clip, juce::Component& anyOnPeer, juce::Rectangle<int> rectInPeer, juce::Component* hosted);
+}
