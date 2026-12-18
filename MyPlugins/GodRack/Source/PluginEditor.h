@@ -114,6 +114,27 @@ private:
     void showRackMenu();
     void showAutoMenu();
 
+    // Logic が所有する AU エディターは残し、中身だけを別の窓に移す。
+    struct Surface : juce::Component
+    {
+        explicit Surface (GodRackEditor& e) : owner (e) {}
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        GodRackEditor& owner;
+    } surface { *this };
+
+    struct Screen : juce::Viewport
+    {
+        explicit Screen (GodRackEditor& e) : owner (e) {}
+        bool keyPressed (const juce::KeyPress&) override;
+        void userTriedToCloseWindow() override;
+        GodRackEditor& owner;
+    } screen { *this };
+
+    void toggleScreen();
+    void fitScreen();
+    int contentHeight() const;
+    juce::TextButton screenBtn { "FULL SCREEN" }, restoreBtn { "EXIT FULL SCREEN" };
     juce::TextButton rackBtn, autoBtn { "AUTO" }, autoListBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     std::vector<std::unique_ptr<MacroKnob>> knobs;
@@ -122,7 +143,7 @@ private:
 
     plink::LinkBar linkBar { proc.apvts, grui::accent, grui::panel, grui::text };
     myp::PresetBar presetBar { proc.myPresets, grui::accent, grui::panel, grui::text, true };
-    juce::TooltipWindow tips { this, 600 };
+    juce::TooltipWindow tips { &surface, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GodRackEditor)
 };

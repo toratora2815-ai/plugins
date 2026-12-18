@@ -412,8 +412,17 @@ void MacroKnob::showMenu()
 
 GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
-    addAndMakeVisible (rack);
-    for (auto* b : { &rackBtn, &autoBtn, &autoListBtn }) { styleButton (*b); addAndMakeVisible (b); }
+    addAndMakeVisible (surface);
+    styleButton (restoreBtn);
+    addChildComponent (restoreBtn);
+    restoreBtn.onClick = screenBtn.onClick = [this] { toggleScreen(); };
+    screen.setName ("God Rack");
+    screen.setScrollBarsShown (true, false);
+    screen.setWantsKeyboardFocus (true);
+    screen.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+    surface.setOpaque (true);
+    surface.addAndMakeVisible (rack);
+    for (auto* b : { &rackBtn, &autoBtn, &autoListBtn, &screenBtn }) { styleButton (*b); surface.addAndMakeVisible (b); }
     rackBtn.setTooltip ("Save / load the whole rack (effects, their settings, macros)");
     rackBtn.onClick = [this] { showRackMenu(); };
     autoBtn.setClickingTogglesState (true);
@@ -426,10 +435,10 @@ GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), p
     for (int m = 0; m < gr::numMacros; ++m)
     {
         knobs.push_back (std::make_unique<MacroKnob> (*this, m));
-        addAndMakeVisible (*knobs.back());
+        surface.addAndMakeVisible (*knobs.back());
     }
-    addAndMakeVisible (linkBar);
-    addAndMakeVisible (presetBar);
+    surface.addAndMakeVisible (linkBar);
+    surface.addAndMakeVisible (presetBar);
     linkBar.status = [this] (bool& lit) -> juce::String { lit = proc.link.on(); return lit ? juce::String ("on this LINK") : juce::String ("Plugin Link OFF"); };
     presetBar.showGainMatch (myp::GainMatch::paramId, [this] { return proc.gainMatch.readout(); });
 
@@ -442,14 +451,74 @@ GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), p
 
 GodRackEditor::~GodRackEditor()
 {
+    stopTimer();
+    screen.setVisible (false);
+    screen.setViewedComponent (nullptr, false);
+    screen.removeFromDesktop();
     proc.removeRackListener (this);
     proc.stopLearn();
     rack.cards.clear();   // 中の画面を先に消す
 }
 
+bool GodRackEditor::Screen::keyPressed (const juce::KeyPress& key)
+{
+    if (key != juce::KeyPress::escapeKey) return juce::Viewport::keyPressed (key);
+    userTriedToCloseWindow();
+    return true;
+}
+
+void GodRackEditor::Screen::userTriedToCloseWindow()
+{
+    owner.screenBtn.triggerClick();
+}
+
+void GodRackEditor::toggleScreen()
+{
+    if (screen.isOnDesktop())
+    {
+        screen.setVisible (false);
+        screen.setViewedComponent (nullptr, false);
+        screen.removeFromDesktop();
+        addAndMakeVisible (surface);
+        surface.setBounds (getLocalBounds());
+        updateSize();
+    }
+    else
+    {
+        const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+        if (display == nullptr) return;
+        screen.setBounds (display->logicalBounds.toNearestInt());
+        screen.setAlwaysOnTop (true);
+        screen.addToDesktop (0);
+        screen.setViewedComponent (&surface, false);
+        fitScreen();
+        screen.setVisible (true);
+        screen.toFront (true);
+        screen.grabKeyboardFocus();
+    }
+    const bool expanded = screen.isOnDesktop();
+    restoreBtn.setVisible (expanded);
+    screenBtn.setButtonText (expanded ? "EXIT" : "FULL SCREEN");
+    screenBtn.setToggleState (expanded, juce::dontSendNotification);
+}
+
+int GodRackEditor::contentHeight() const
+{
+    return topH + rack.contentHeight() + barH + 16 + macroH + footerH;
+}
+
+void GodRackEditor::fitScreen()
+{
+    const int h = juce::jmax (screen.getHeight(), contentHeight());
+    const int scrollWidth = h > screen.getHeight() ? screen.getScrollBarThickness() : 0;
+    surface.setSize (screen.getWidth() - scrollWidth, h);
+    rack.layout();
+}
+
 void GodRackEditor::updateSize()
 {
-    const int h = topH + rack.contentHeight() + barH + 16 + macroH + footerH;
+    if (screen.isOnDesktop()) { fitScreen(); return; }
+    const int h = contentHeight();
     const int w = juce::jlimit (700, 4000, proc.editorWidth);
     setResizeLimits (700, h, 4000, h);
     if (getWidth() != w || getHeight() != h) setSize (w, h);
@@ -477,11 +546,17 @@ void GodRackEditor::timerCallback()
     rackBtn.setButtonText ((proc.currentRackName().isNotEmpty() ? proc.currentRackName() : juce::String ("RACK")) + juce::String::fromUTF8 (" ▾"));
     static int tick = 0;
     if (++tick % 4 == 0) for (auto& k : knobs) k->refresh();
-    repaint (0, 0, getWidth(), topH);
+    surface.repaint (0, 0, surface.getWidth(), topH);
 }
 
 void GodRackEditor::paint (juce::Graphics& g)
 {
+    g.fillAll (grui::bg);
+}
+
+void GodRackEditor::Surface::paint (juce::Graphics& g)
+{
+    auto& proc = owner.proc;
     g.fillAll (grui::bg);
     g.setColour (grui::panel);
     g.fillRect (0, 0, getWidth(), topH);
@@ -490,13 +565,16 @@ void GodRackEditor::paint (juce::Graphics& g)
     g.drawText ("GOD RACK", 16, 0, 140, topH, juce::Justification::centredLeft);
     g.setColour (grui::text);
     g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+    const int available = owner.autoBtn.getX() - 158;
+    const int trackWidth = juce::jlimit (0, 220, available >= 290 ? available - 190 : available);
     const auto tn = proc.trackName();
-    g.drawText (tn.isNotEmpty() ? tn : juce::String ("-"), 160, 0, 220, topH, juce::Justification::centredLeft, true);
+    g.drawText (tn.isNotEmpty() ? tn : juce::String ("-"), 150, 0, trackWidth, topH, juce::Justification::centredLeft, true);
     g.setColour (grui::dim);
     g.setFont (juce::FontOptions (13.0f));
     const double ms = proc.totalLatency() * 1000.0 / juce::jmax (1.0, proc.getSampleRate());
-    g.drawText (juce::String (proc.numSlots()) + " effects  /  latency " + juce::String (ms, 1) + " ms",
-                380, 0, 300, topH, juce::Justification::centredLeft);
+    if (available >= 290)
+        g.drawText (juce::String (proc.numSlots()) + " effects  /  latency " + juce::String (ms, 1) + " ms",
+                150 + trackWidth, 0, available - trackWidth, topH, juce::Justification::centredLeft);
 
     auto mr = getLocalBounds().withTrimmedBottom (footerH).removeFromBottom (macroH).reduced (8, 6);
     g.setColour (juce::Colour (0xff1a1d23));
@@ -509,26 +587,34 @@ void GodRackEditor::paint (juce::Graphics& g)
 void GodRackEditor::resized()
 {
     proc.editorWidth = getWidth();
+    restoreBtn.setBounds (getLocalBounds().withSizeKeepingCentre (180, 36));
+    if (! screen.isOnDesktop()) surface.setBounds (getLocalBounds());
+}
+
+void GodRackEditor::Surface::resized()
+{
     auto r = getLocalBounds();
     auto top = r.removeFromTop (topH).reduced (10, 9);
-    rackBtn.setBounds (top.removeFromRight (180));
+    owner.screenBtn.setBounds (top.removeFromRight (114));
     top.removeFromRight (8);
-    autoListBtn.setBounds (top.removeFromRight (130));
+    owner.rackBtn.setBounds (top.removeFromRight (getWidth() < 840 ? 120 : 180));
+    top.removeFromRight (8);
+    owner.autoListBtn.setBounds (top.removeFromRight (130));
     top.removeFromRight (6);
-    autoBtn.setBounds (top.removeFromRight (90));
+    owner.autoBtn.setBounds (top.removeFromRight (90));
 
     auto f = r.removeFromBottom (footerH).reduced (8, 8);
-    presetBar.setBounds (f.removeFromRight (presetBar.preferredWidth()));
+    owner.presetBar.setBounds (f.removeFromRight (owner.presetBar.preferredWidth()));
     f.removeFromRight (10);
-    linkBar.setBounds (f.withSizeKeepingCentre (f.getWidth(), plink::LinkBar::height));
+    owner.linkBar.setBounds (f.withSizeKeepingCentre (f.getWidth(), plink::LinkBar::height));
 
     auto mr = r.removeFromBottom (macroH).reduced (8, 6);
     mr.removeFromTop (20);
     mr.reduce (8, 0);
     const int kw = juce::jmin (150, mr.getWidth() / gr::numMacros);
-    for (auto& k : knobs) k->setBounds (mr.removeFromLeft (kw).reduced (4, 0));
+    for (auto& k : owner.knobs) k->setBounds (mr.removeFromLeft (kw).reduced (4, 0));
 
-    rack.setBounds (r.reduced (8, 6));
+    owner.rack.setBounds (r.reduced (8, 6));
 }
 
 void GodRackEditor::choosePlugin (juce::Component& target, std::function<void (const gr::AuEntry&)> onPick)
@@ -604,7 +690,7 @@ void GodRackEditor::showRackMenu()
             if (safe == nullptr || r == 0) return;
             if (r == 2) { proc.rackFolder().createDirectory(); proc.rackFolder().revealToUser(); return; }
             if (r >= 100 && r - 100 < files.size()) { proc.loadRack (files[r - 100]); return; }
-            auto* w = new juce::AlertWindow ("Save rack", "Name:", juce::MessageBoxIconType::NoIcon, this);
+            auto* w = new juce::AlertWindow ("Save rack", "Name:", juce::MessageBoxIconType::NoIcon, &surface);
             w->addTextEditor ("name", proc.currentRackName());
             w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
             w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
