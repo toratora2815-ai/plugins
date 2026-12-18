@@ -114,7 +114,7 @@ private:
     void showRackMenu();
     void showAutoMenu();
 
-    // Logic が所有する AU エディターは残し、中身だけを別の窓に移す。
+    // ヘッダーは固定し、下のラックだけを縦スクロールする。
     struct Surface : juce::Component
     {
         explicit Surface (GodRackEditor& e) : owner (e) {}
@@ -123,23 +123,13 @@ private:
         GodRackEditor& owner;
     } surface { *this };
 
-    struct Screen : juce::Component
-    {
-        explicit Screen (GodRackEditor& e) : owner (e) {}
-        void resized() override;
-        void paint (juce::Graphics& g) override { g.fillAll (grui::bg); }
-        juce::Viewport view;
-        juce::ComponentBoundsConstrainer limits;
-        bool full = false;
-        bool keyPressed (const juce::KeyPress&) override;
-        void userTriedToCloseWindow() override;
-        GodRackEditor& owner;
-    } screen { *this };
-
-    void toggleScreen();
-    void fitScreen();
+    juce::Viewport view;
+    juce::Point<int> expandedSize;
+    bool expanded = false;
+    void toggleSize();
+    void layoutBody();
     int contentHeight() const;
-    juce::TextButton screenBtn { "WINDOW" }, restoreBtn { "BACK TO LOGIC" };
+    juce::TextButton screenBtn { "MAXIMIZE" };
     juce::TextButton rackBtn, autoBtn { "AUTO" }, autoListBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     std::vector<std::unique_ptr<MacroKnob>> knobs;
@@ -148,7 +138,7 @@ private:
 
     plink::LinkBar linkBar { proc.apvts, grui::accent, grui::panel, grui::text };
     myp::PresetBar presetBar { proc.myPresets, grui::accent, grui::panel, grui::text, true };
-    juce::TooltipWindow tips { &surface, 600 };
+    juce::TooltipWindow tips { this, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GodRackEditor)
 };

@@ -412,21 +412,15 @@ void MacroKnob::showMenu()
 
 GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
-    addAndMakeVisible (surface);
-    styleButton (restoreBtn);
-    addChildComponent (restoreBtn);
-    restoreBtn.onClick = screenBtn.onClick = [this] { toggleScreen(); };
-    screen.setName ("God Rack");
-    screen.setOpaque (true);
-    screen.addAndMakeVisible (screen.view);
-    screen.limits.setMinimumSize (720, 360);
-    screen.view.setScrollBarsShown (true, false);
-    screenBtn.setTooltip ("Open God Rack in a Mac window");
-    screen.setWantsKeyboardFocus (true);
-    screen.view.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+    addAndMakeVisible (view);
+    view.setScrollBarsShown (true, false);
+    view.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+    view.setViewedComponent (&surface, false);
+    screenBtn.onClick = [this] { toggleSize(); };
+    screenBtn.setTooltip ("Maximize inside the Logic plug-in window");
     surface.setOpaque (true);
     surface.addAndMakeVisible (rack);
-    for (auto* b : { &rackBtn, &autoBtn, &autoListBtn, &screenBtn }) { styleButton (*b); surface.addAndMakeVisible (b); }
+    for (auto* b : { &rackBtn, &autoBtn, &autoListBtn, &screenBtn }) { styleButton (*b); addAndMakeVisible (b); }
     rackBtn.setTooltip ("Save / load the whole rack (effects, their settings, macros)");
     rackBtn.onClick = [this] { showRackMenu(); };
     autoBtn.setClickingTogglesState (true);
@@ -456,75 +450,29 @@ GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), p
 GodRackEditor::~GodRackEditor()
 {
     stopTimer();
-    screen.setVisible (false);
-    screen.view.setViewedComponent (nullptr, false);
-    screen.removeFromDesktop();
+    view.setViewedComponent (nullptr, false);
     proc.removeRackListener (this);
     proc.stopLearn();
     rack.cards.clear();   // 中の画面を先に消す
 }
 
-void GodRackEditor::Screen::resized()
+void GodRackEditor::toggleSize()
 {
-    // 全画面で上端にマウスを置くとメニューとタイトルバーが降りてくる。
-    view.setBounds (getLocalBounds().withTrimmedTop (full ? 72 : 0));
-    if (view.getViewedComponent() != nullptr) owner.fitScreen();
-}
-
-bool GodRackEditor::Screen::keyPressed (const juce::KeyPress& key)
-{
-    if (key != juce::KeyPress::escapeKey) return false;
-    if (auto* peer = getPeer(); peer != nullptr && peer->isFullScreen())
-    {
-        peer->setFullScreen (false);
-        return true;
-    }
-    userTriedToCloseWindow();
-    return true;
-}
-
-void GodRackEditor::Screen::userTriedToCloseWindow()
-{
-    owner.screenBtn.triggerClick();
-}
-
-void GodRackEditor::toggleScreen()
-{
-    if (screen.isOnDesktop())
-    {
-        screen.setVisible (false);
-        screen.view.setViewedComponent (nullptr, false);
-        screen.removeFromDesktop();
-        addAndMakeVisible (surface);
-        surface.setBounds (getLocalBounds());
-        updateSize();
-    }
-    else
+    if (! expanded)
     {
         const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
         if (display == nullptr) return;
-        // Logic の窓のスタイルは変えず、Mac 標準のタイトルバーを使う。
-        const auto area = display->userBounds.toNearestInt().reduced (12).withTrimmedTop (40);
-        screen.full = false;
-        screen.setBounds (area);
-        screen.setAlwaysOnTop (true);  // Logic のフローティング窓の後ろに隠れないようにする
-        using Peer = juce::ComponentPeer;
-        screen.addToDesktop (Peer::windowHasTitleBar | Peer::windowIsResizable
-                             | Peer::windowHasCloseButton | Peer::windowHasMinimiseButton
-                             | Peer::windowHasMaximiseButton | Peer::windowHasDropShadow);
-        screen.getPeer()->setConstrainer (&screen.limits);
-        screen.resized();
-        screen.view.setViewedComponent (&surface, false);
-        fitScreen();
-        screen.setVisible (true);
-        screen.toFront (true);
-        screen.grabKeyboardFocus();
+        // メニューと Dock を除いた領域から、Logic の上下の操作欄と窓枠を引く。
+        const auto area = display->userBounds.toNearestInt();
+        expandedSize = { juce::jmax (700, area.getWidth() - 24),
+                         juce::jmax (360, area.getHeight() - 164) };
     }
-    const bool expanded = screen.isOnDesktop();
-    restoreBtn.setVisible (expanded);
-    screenBtn.setButtonText (expanded ? "BACK" : "WINDOW");
-    screenBtn.setTooltip (expanded ? "Return to Logic" : "Open God Rack in a Mac window");
+    expanded = ! expanded;
+    screenBtn.setButtonText (expanded ? "RESTORE" : "MAXIMIZE");
+    screenBtn.setTooltip (expanded ? "Restore previous size" : "Maximize inside the Logic plug-in window");
     screenBtn.setToggleState (expanded, juce::dontSendNotification);
+    updateSize();
+    view.setViewPosition (0, 0);
 }
 
 int GodRackEditor::contentHeight() const
@@ -532,22 +480,21 @@ int GodRackEditor::contentHeight() const
     return topH + rack.contentHeight() + barH + 16 + macroH + footerH;
 }
 
-void GodRackEditor::fitScreen()
+void GodRackEditor::layoutBody()
 {
-    const int h = juce::jmax (screen.view.getHeight(), contentHeight());
-    const int scrollWidth = h > screen.view.getHeight() ? screen.view.getScrollBarThickness() : 0;
-    surface.setSize (screen.view.getWidth() - scrollWidth, h);
+    const int h = juce::jmax (view.getHeight(), contentHeight() - topH);
+    const int scrollWidth = h > view.getHeight() ? view.getScrollBarThickness() : 0;
+    surface.setSize (view.getWidth() - scrollWidth, h);
     rack.layout();
 }
 
 void GodRackEditor::updateSize()
 {
-    if (screen.isOnDesktop()) { fitScreen(); return; }
-    const int h = contentHeight();
-    const int w = juce::jlimit (700, 4000, proc.editorWidth);
-    setResizeLimits (700, h, 4000, h);
+    const int h = expanded ? expandedSize.y : contentHeight();
+    const int w = expanded ? expandedSize.x : juce::jlimit (700, 4000, proc.editorWidth);
+    setResizeLimits (700, h, juce::jmax (4000, w), h);
     if (getWidth() != w || getHeight() != h) setSize (w, h);
-    else { rack.layout(); }
+    else layoutBody();
 }
 
 void GodRackEditor::rackAboutToChange (int uid)
@@ -565,28 +512,17 @@ void GodRackEditor::rackChanged()
 
 void GodRackEditor::timerCallback()
 {
-    if (auto* peer = screen.getPeer(); peer != nullptr && screen.full != peer->isFullScreen())
-    {
-        screen.full = peer->isFullScreen();
-        screen.resized();
-    }
     for (auto& c : rack.cards) if (! c->isOpen()) c->repaint();   // メーター
     autoBtn.setButtonText (proc.autoAssignOn() ? "AUTO ON" : "AUTO OFF");
     autoListBtn.setButtonText ("LANES " + juce::String (proc.numAutoUsed()) + "/" + juce::String (gr::numAuto) + juce::String::fromUTF8 (" ▾"));
     rackBtn.setButtonText ((proc.currentRackName().isNotEmpty() ? proc.currentRackName() : juce::String ("RACK")) + juce::String::fromUTF8 (" ▾"));
     static int tick = 0;
     if (++tick % 4 == 0) for (auto& k : knobs) k->refresh();
-    surface.repaint (0, 0, surface.getWidth(), topH);
+    repaint (0, 0, getWidth(), topH);
 }
 
 void GodRackEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (grui::bg);
-}
-
-void GodRackEditor::Surface::paint (juce::Graphics& g)
-{
-    auto& proc = owner.proc;
     g.fillAll (grui::bg);
     g.setColour (grui::panel);
     g.fillRect (0, 0, getWidth(), topH);
@@ -595,7 +531,7 @@ void GodRackEditor::Surface::paint (juce::Graphics& g)
     g.drawText ("GOD RACK", 16, 0, 140, topH, juce::Justification::centredLeft);
     g.setColour (grui::text);
     g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-    const int available = owner.autoBtn.getX() - 158;
+    const int available = autoBtn.getX() - 158;
     const int trackWidth = juce::jlimit (0, 220, available >= 290 ? available - 190 : available);
     const auto tn = proc.trackName();
     g.drawText (tn.isNotEmpty() ? tn : juce::String ("-"), 150, 0, trackWidth, topH, juce::Justification::centredLeft, true);
@@ -606,6 +542,11 @@ void GodRackEditor::Surface::paint (juce::Graphics& g)
         g.drawText (juce::String (proc.numSlots()) + " effects  /  latency " + juce::String (ms, 1) + " ms",
                 150 + trackWidth, 0, available - trackWidth, topH, juce::Justification::centredLeft);
 
+}
+
+void GodRackEditor::Surface::paint (juce::Graphics& g)
+{
+    g.fillAll (grui::bg);
     auto mr = getLocalBounds().withTrimmedBottom (footerH).removeFromBottom (macroH).reduced (8, 6);
     g.setColour (juce::Colour (0xff1a1d23));
     g.fillRoundedRectangle (mr.toFloat(), 12.0f);
@@ -616,23 +557,24 @@ void GodRackEditor::Surface::paint (juce::Graphics& g)
 
 void GodRackEditor::resized()
 {
-    proc.editorWidth = getWidth();
-    restoreBtn.setBounds (getLocalBounds().withSizeKeepingCentre (180, 36));
-    if (! screen.isOnDesktop()) surface.setBounds (getLocalBounds());
+    if (! expanded) proc.editorWidth = getWidth();
+    auto r = getLocalBounds();
+    auto top = r.removeFromTop (topH).reduced (10, 9);
+    screenBtn.setBounds (top.removeFromRight (114));
+    top.removeFromRight (8);
+    rackBtn.setBounds (top.removeFromRight (getWidth() < 840 ? 120 : 180));
+    top.removeFromRight (8);
+    autoListBtn.setBounds (top.removeFromRight (130));
+    top.removeFromRight (6);
+    autoBtn.setBounds (top.removeFromRight (90));
+
+    view.setBounds (r);
+    layoutBody();
 }
 
 void GodRackEditor::Surface::resized()
 {
     auto r = getLocalBounds();
-    auto top = r.removeFromTop (topH).reduced (10, 9);
-    owner.screenBtn.setBounds (top.removeFromRight (114));
-    top.removeFromRight (8);
-    owner.rackBtn.setBounds (top.removeFromRight (getWidth() < 840 ? 120 : 180));
-    top.removeFromRight (8);
-    owner.autoListBtn.setBounds (top.removeFromRight (130));
-    top.removeFromRight (6);
-    owner.autoBtn.setBounds (top.removeFromRight (90));
-
     auto f = r.removeFromBottom (footerH).reduced (8, 8);
     owner.presetBar.setBounds (f.removeFromRight (owner.presetBar.preferredWidth()));
     f.removeFromRight (10);
