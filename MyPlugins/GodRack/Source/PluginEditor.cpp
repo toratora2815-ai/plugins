@@ -417,9 +417,13 @@ GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), p
     addChildComponent (restoreBtn);
     restoreBtn.onClick = screenBtn.onClick = [this] { toggleScreen(); };
     screen.setName ("God Rack");
-    screen.setScrollBarsShown (true, false);
+    screen.setOpaque (true);
+    screen.addAndMakeVisible (screen.view);
+    screen.limits.setMinimumSize (720, 360);
+    screen.view.setScrollBarsShown (true, false);
+    screenBtn.setTooltip ("Open God Rack in a Mac window");
     screen.setWantsKeyboardFocus (true);
-    screen.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+    screen.view.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     surface.setOpaque (true);
     surface.addAndMakeVisible (rack);
     for (auto* b : { &rackBtn, &autoBtn, &autoListBtn, &screenBtn }) { styleButton (*b); surface.addAndMakeVisible (b); }
@@ -453,16 +457,28 @@ GodRackEditor::~GodRackEditor()
 {
     stopTimer();
     screen.setVisible (false);
-    screen.setViewedComponent (nullptr, false);
+    screen.view.setViewedComponent (nullptr, false);
     screen.removeFromDesktop();
     proc.removeRackListener (this);
     proc.stopLearn();
     rack.cards.clear();   // 中の画面を先に消す
 }
 
+void GodRackEditor::Screen::resized()
+{
+    // 全画面で上端にマウスを置くとメニューとタイトルバーが降りてくる。
+    view.setBounds (getLocalBounds().withTrimmedTop (full ? 72 : 0));
+    if (view.getViewedComponent() != nullptr) owner.fitScreen();
+}
+
 bool GodRackEditor::Screen::keyPressed (const juce::KeyPress& key)
 {
-    if (key != juce::KeyPress::escapeKey) return juce::Viewport::keyPressed (key);
+    if (key != juce::KeyPress::escapeKey) return false;
+    if (auto* peer = getPeer(); peer != nullptr && peer->isFullScreen())
+    {
+        peer->setFullScreen (false);
+        return true;
+    }
     userTriedToCloseWindow();
     return true;
 }
@@ -477,7 +493,7 @@ void GodRackEditor::toggleScreen()
     if (screen.isOnDesktop())
     {
         screen.setVisible (false);
-        screen.setViewedComponent (nullptr, false);
+        screen.view.setViewedComponent (nullptr, false);
         screen.removeFromDesktop();
         addAndMakeVisible (surface);
         surface.setBounds (getLocalBounds());
@@ -487,10 +503,18 @@ void GodRackEditor::toggleScreen()
     {
         const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
         if (display == nullptr) return;
-        screen.setBounds (display->logicalBounds.toNearestInt());
-        screen.setAlwaysOnTop (true);
-        screen.addToDesktop (0);
-        screen.setViewedComponent (&surface, false);
+        // Logic の窓のスタイルは変えず、Mac 標準のタイトルバーを使う。
+        const auto area = display->userBounds.toNearestInt().reduced (12).withTrimmedTop (40);
+        screen.full = false;
+        screen.setBounds (area);
+        screen.setAlwaysOnTop (true);  // Logic のフローティング窓の後ろに隠れないようにする
+        using Peer = juce::ComponentPeer;
+        screen.addToDesktop (Peer::windowHasTitleBar | Peer::windowIsResizable
+                             | Peer::windowHasCloseButton | Peer::windowHasMinimiseButton
+                             | Peer::windowHasMaximiseButton | Peer::windowHasDropShadow);
+        screen.getPeer()->setConstrainer (&screen.limits);
+        screen.resized();
+        screen.view.setViewedComponent (&surface, false);
         fitScreen();
         screen.setVisible (true);
         screen.toFront (true);
@@ -498,7 +522,8 @@ void GodRackEditor::toggleScreen()
     }
     const bool expanded = screen.isOnDesktop();
     restoreBtn.setVisible (expanded);
-    screenBtn.setButtonText (expanded ? "EXIT" : "FULL SCREEN");
+    screenBtn.setButtonText (expanded ? "BACK" : "WINDOW");
+    screenBtn.setTooltip (expanded ? "Return to Logic" : "Open God Rack in a Mac window");
     screenBtn.setToggleState (expanded, juce::dontSendNotification);
 }
 
@@ -509,9 +534,9 @@ int GodRackEditor::contentHeight() const
 
 void GodRackEditor::fitScreen()
 {
-    const int h = juce::jmax (screen.getHeight(), contentHeight());
-    const int scrollWidth = h > screen.getHeight() ? screen.getScrollBarThickness() : 0;
-    surface.setSize (screen.getWidth() - scrollWidth, h);
+    const int h = juce::jmax (screen.view.getHeight(), contentHeight());
+    const int scrollWidth = h > screen.view.getHeight() ? screen.view.getScrollBarThickness() : 0;
+    surface.setSize (screen.view.getWidth() - scrollWidth, h);
     rack.layout();
 }
 
@@ -540,6 +565,11 @@ void GodRackEditor::rackChanged()
 
 void GodRackEditor::timerCallback()
 {
+    if (auto* peer = screen.getPeer(); peer != nullptr && screen.full != peer->isFullScreen())
+    {
+        screen.full = peer->isFullScreen();
+        screen.resized();
+    }
     for (auto& c : rack.cards) if (! c->isOpen()) c->repaint();   // メーター
     autoBtn.setButtonText (proc.autoAssignOn() ? "AUTO ON" : "AUTO OFF");
     autoListBtn.setButtonText ("LANES " + juce::String (proc.numAutoUsed()) + "/" + juce::String (gr::numAuto) + juce::String::fromUTF8 (" ▾"));

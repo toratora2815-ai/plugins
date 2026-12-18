@@ -123,9 +123,14 @@ private:
         GodRackEditor& owner;
     } surface { *this };
 
-    struct Screen : juce::Viewport
+    struct Screen : juce::Component
     {
         explicit Screen (GodRackEditor& e) : owner (e) {}
+        void resized() override;
+        void paint (juce::Graphics& g) override { g.fillAll (grui::bg); }
+        juce::Viewport view;
+        juce::ComponentBoundsConstrainer limits;
+        bool full = false;
         bool keyPressed (const juce::KeyPress&) override;
         void userTriedToCloseWindow() override;
         GodRackEditor& owner;
@@ -134,7 +139,7 @@ private:
     void toggleScreen();
     void fitScreen();
     int contentHeight() const;
-    juce::TextButton screenBtn { "FULL SCREEN" }, restoreBtn { "EXIT FULL SCREEN" };
+    juce::TextButton screenBtn { "WINDOW" }, restoreBtn { "BACK TO LOGIC" };
     juce::TextButton rackBtn, autoBtn { "AUTO" }, autoListBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     std::vector<std::unique_ptr<MacroKnob>> knobs;
