@@ -50,6 +50,8 @@ private:
     juce::Point<int> natural;          // 画面の本来の大きさ
     juce::Point<int> lastRequest;      // こちらから頼んだ大きさ
     juce::Point<int> lastTry { -1, -1 };
+    bool fixedSize = false;   // 外から大きさを変えても中身がついてこないプラグイン（変えない）
+    void checkFollows();
     std::unique_ptr<juce::AudioProcessorEditor> hosted;
     juce::TextButton onBtn, leftBtn, rightBtn, closeBtn, foldBtn;
 };

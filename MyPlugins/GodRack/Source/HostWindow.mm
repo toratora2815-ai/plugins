@@ -60,3 +60,26 @@ int gr::hostScreenIndex (juce::Component& c)
     if (w == nil || [w screen] == nil) return -1;
     return (int) [[NSScreen screens] indexOfObject: [w screen]];
 }
+
+static juce::NSViewComponent* findNSViewComponent (juce::Component& c)
+{
+    if (auto* n = dynamic_cast<juce::NSViewComponent*> (&c)) return n;
+    for (auto* ch : c.getChildren())
+        if (auto* n = findNSViewComponent (*ch)) return n;
+    return nullptr;
+}
+
+bool gr::pluginViewFollows (juce::Component& hosted, juce::Point<int>& inner)
+{
+    auto* nvc = findNSViewComponent (hosted);
+    if (nvc == nullptr) return true;
+    auto* v = (NSView*) nvc->getView();
+    if (v == nil) return true;
+    NSArray<NSView*>* subs = [v subviews];
+    if ([subs count] != 1) return true;   // 中身が 1 枚の時だけ見る（JUCE で作ったプラグインはこの形）
+    const NSRect vf = [v frame], sf = [[subs objectAtIndex: 0] frame];
+    if (std::abs (sf.origin.x) > 1 || std::abs (sf.origin.y) > 1) return true;
+    if (std::abs (sf.size.width - vf.size.width) <= 2 && std::abs (sf.size.height - vf.size.height) <= 2) return true;
+    inner = { (int) sf.size.width, (int) sf.size.height };
+    return false;
+}

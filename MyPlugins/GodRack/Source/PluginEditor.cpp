@@ -65,6 +65,7 @@ void SlotCard::makeHosted()
     natural = { hosted->getWidth(), hosted->getHeight() };
     lastRequest = natural;
     lastTry = { -1, -1 };
+    fixedSize = false;
     addChildComponent (*hosted);
     hosted->addComponentListener (this);
 }
@@ -114,9 +115,23 @@ void SlotCard::componentMovedOrResized (juce::Component& c, bool, bool wasResize
     ed.updateSizeLater();   // その場で呼ぶと、大きさの変更が入れ子になって止まらなくなる
 }
 
+void SlotCard::checkFollows()
+{
+    if (hosted == nullptr || fixedSize) return;
+    juce::Point<int> inner;
+    if (gr::pluginViewFollows (*hosted, inner)) return;
+    // 枠だけ変わって中身がそのまま → 中身の大きさに戻して、もう変えない（切れて見えるのを防ぐ）
+    fixedSize = true;
+    natural = inner;
+    lastRequest = inner;
+    hosted->setSize (inner.x, inner.y);
+    ed.updateSizeLater();
+}
+
 bool SlotCard::fitTo (int availW, int availH)
 {
     if (hosted == nullptr || natural.x <= 0 || natural.y <= 0) { tooTall = false; return true; }
+    if (fixedSize) { tooTall = hosted->getHeight() > availH; return ! tooTall; }
     // 縦横の比を保って、カードの中いっぱいに（Pro-Q などは広がる。1 画面に 1 個でもよい＝横スクロールで見る）
     const double sc = juce::jmin (availW / (double) natural.x, availH / (double) natural.y);
     const juce::Point<int> want { juce::jmax (1, (int) std::floor (natural.x * sc)), juce::jmax (1, (int) std::floor (natural.y * sc)) };
@@ -126,6 +141,8 @@ bool SlotCard::fitTo (int availW, int availH)
         lastTry = { availW, availH };   // 同じ広さで 2 回は頼まない（大きさを変えられない画面と押し問答しない）
         lastRequest = want;
         hosted->setSize (want.x, want.y);
+        // 中身がついてきたかは少し後で分かる
+        juce::Timer::callAfterDelay (400, [safe = juce::Component::SafePointer<SlotCard> (this)] { if (safe != nullptr) safe->checkFollows(); });
     }
     tooTall = hosted->getHeight() > availH;
     return ! tooTall;

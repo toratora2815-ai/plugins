@@ -21,3 +21,10 @@ void moveHostWindowToScreen (juce::Component& editor, int n);
 // 窓が今いる画面の番号（分からなければ -1）
 int hostScreenIndex (juce::Component& editor);
 }
+
+namespace gr
+{
+// 中のプラグインの画面が、外から頼んだ大きさについてきたか。
+// ついてこない（中身が元の大きさのまま＝はみ出しが切れる）なら false と、中身の本当の大きさ
+bool pluginViewFollows (juce::Component& hostedEditor, juce::Point<int>& innerSize);
+}
