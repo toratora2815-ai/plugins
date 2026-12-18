@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
-project(GodRack VERSION 0.1.4)
+project(GodRack VERSION 0.1.5)
 
 option(COPY_AFTER_BUILD "Copy plugin to system folder after build" ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -33,7 +33,8 @@ juce_generate_juce_header(GodRack)
 target_sources(GodRack PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/AuList.cpp)
+    Source/AuList.cpp
+    Source/HostWindow.mm)
 
 target_compile_definitions(GodRack PUBLIC
     JUCE_WEB_BROWSER=0

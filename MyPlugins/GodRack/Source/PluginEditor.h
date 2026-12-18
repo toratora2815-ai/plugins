@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "HostWindow.h"
 
 namespace grui
 {
@@ -25,7 +26,8 @@ public:
     bool isOpen() const { return open; }
     void setOpen (bool o);
     int preferredWidth() const;
-    int editorHeight() const { return hosted != nullptr ? hosted->getHeight() : 0; }
+    int editorHeight() const { return hosted != nullptr ? natural.y : 0; }   // 画面の本来の高さ（縮める前）
+    bool fitHeight (int avail);   // 高すぎたら縮めてみる（縮められない画面は false）
     void showHosted (bool show);   // はみ出している間は本物の画面を隠す（Mac の画面部品は切り抜けないため）
     void dropHosted();
     void refresh();
@@ -44,7 +46,10 @@ private:
 
     GodRackEditor& ed;
     bool open = false;
-    bool hostedShown = true;
+    bool hostedShown = true, tooTall = false;
+    juce::Point<int> natural;          // 画面の本来の大きさ
+    juce::Point<int> lastRequest;      // こちらから頼んだ大きさ
+    int lastTryAvail = -1;
     std::unique_ptr<juce::AudioProcessorEditor> hosted;
     juce::TextButton onBtn, leftBtn, rightBtn, closeBtn, foldBtn;
 };
@@ -105,7 +110,7 @@ public:
     GodRackProcessor& proc;
     RackArea rack { *this };
 
-    static constexpr int topH = 48, macroH = 168, footerH = 46, barH = 14;
+    static constexpr int topH = 48, macroH = 96, footerH = 46, barH = 14;
 
 private:
     void rackAboutToChange (int uid) override;
@@ -114,20 +119,13 @@ private:
     void showRackMenu();
     void showAutoMenu();
 
-    // ヘッダーは固定し、下のラックだけを縦スクロールする。
-    struct Surface : juce::Component
-    {
-        explicit Surface (GodRackEditor& e) : owner (e) {}
-        void paint (juce::Graphics&) override;
-        void resized() override;
-        GodRackEditor& owner;
-    } surface { *this };
-
-    juce::Viewport view;
-    juce::Point<int> expandedSize;
+    // 最大化: Mac の緑のボタンと同じく、窓ごと画面（メニューバーと Dock を除く）にぴったり
     bool expanded = false;
+    juce::Point<int> restoreSize;
+    double restoreX = 0, restoreY = 0;
+    bool restorePos = false;
+    gr::HostFit fit;
     void toggleSize();
-    void layoutBody();
     int contentHeight() const;
     juce::TextButton screenBtn { "MAXIMIZE" };
     juce::TextButton rackBtn, autoBtn { "AUTO" }, autoListBtn;

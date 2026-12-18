@@ -27,3 +27,4 @@
 ## 版
 - 0.1.0（2026-12-13）: 最初の版
 - 0.1.1（2026-12-15）: + ADD のメニューの上に Logic の「プラグインお気に入り」（プラグインマネージャのカテゴリで名前にお気に入り / Favorite があるもの）をそのまま並べ、ほかのカテゴリは Logic categories に。~/Music/Audio Music Apps/Databases/Tags/<種類>-<コード>-<メーカー>.tagset（plist、tags の値が "user" のもの）と MusicApps.properties の sorting を読む。メニューを開くたびに読み直す。Logic のトラックのスロットに挿したプラグインはラックから見えない（AU からは同じトラックの他のスロットが見えない）
+- 0.1.5（2026-12-18）: 0.1.2〜0.1.4（Codex）の外側の Viewport（縦スクロール）をやめ、MACRO（macroH 168→96、つまみを左・名前と LEARN を右）と下の欄を下に固定。エディターの高さは画面に入る高さまで（HostWindow.mm: NSWindow の frame − エディターの大きさ = Logic の枠、visibleFrame から引く。0.5 秒ごとに測り直すので別の画面へ動かしても追う）。MAXIMIZE は推測の数字（−24 / −164）をやめ、この計算でぴったり＋窓を画面の左上へ動かす、RESTORE で元の大きさと場所。高すぎる中の画面は縦横比を保って setSize で縮めてみる（SlotCard::fitHeight、縮められなければ「高すぎる」の札）。Logic の窓の本物の緑ボタンは付けない（Logic の窓は Logic のもの。リンクで中身が入れ替わる窓に手を入れると落ちる危険）

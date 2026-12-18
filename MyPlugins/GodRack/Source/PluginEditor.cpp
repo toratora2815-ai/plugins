@@ -62,6 +62,9 @@ void SlotCard::makeHosted()
     auto* e = s->inst->createEditorAndMakeActive();
     if (e == nullptr) e = new juce::GenericAudioProcessorEditor (*s->inst);
     hosted.reset (e);
+    natural = { hosted->getWidth(), hosted->getHeight() };
+    lastRequest = natural;
+    lastTryAvail = -1;
     addChildComponent (*hosted);
     hosted->addComponentListener (this);
 }
@@ -105,7 +108,25 @@ void SlotCard::showHosted (bool show)
 
 void SlotCard::componentMovedOrResized (juce::Component& c, bool, bool wasResized)
 {
-    if (&c == hosted.get() && wasResized) ed.updateSize();
+    if (&c != hosted.get() || ! wasResized) return;
+    const juce::Point<int> now { hosted->getWidth(), hosted->getHeight() };
+    if (now != lastRequest) { natural = now; lastRequest = now; }   // 画面が自分で大きさを変えた（右下のつまみなど）
+    ed.updateSize();
+}
+
+bool SlotCard::fitHeight (int avail)
+{
+    if (hosted == nullptr || natural.y <= 0) { tooTall = false; return true; }
+    const int wantH = juce::jmin (natural.y, avail);
+    if (hosted->getHeight() != wantH && lastTryAvail != avail)
+    {
+        // 入りきらない時だけ縦横の比を保って縮める（入る広さになったら元の大きさへ）。縮められない画面はそのまま
+        lastTryAvail = avail;
+        lastRequest = { juce::jmax (1, juce::roundToInt (natural.x * (double) wantH / natural.y)), wantH };
+        hosted->setSize (lastRequest.x, lastRequest.y);
+    }
+    tooTall = hosted->getHeight() > avail;
+    return ! tooTall;
 }
 
 void SlotCard::resized()
@@ -170,6 +191,8 @@ void SlotCard::paint (juce::Graphics& g)
     juce::String msg;
     if (s->loading) msg = "Loading...";
     else if (s->error.isNotEmpty()) msg = "Could not open on this Mac: " + s->error + "\n(the saved settings are kept)";
+    else if (hosted != nullptr && ! hostedShown && tooTall)
+        msg = name + "\nThis window is taller than the space here.\nPress MAXIMIZE, or make the Logic window taller.";
     else if (hosted != nullptr && ! hostedShown) msg = name + "\n(scroll to see the whole window)";
     if (msg.isNotEmpty())
     {
@@ -252,7 +275,7 @@ int RackArea::contentHeight() const
 {
     int h = 0;
     for (auto& c : cards) if (c->isOpen()) h = juce::jmax (h, c->editorHeight());
-    return juce::jmax (380, h + SlotCard::headerH + 10);
+    return juce::jmax (300, h + SlotCard::headerH + 8 + 8 + GodRackEditor::barH + 6);
 }
 
 void RackArea::layout()
@@ -272,10 +295,11 @@ void RackArea::layout()
     int x = pad - (int) offset;
     for (auto& c : cards)
     {
+        const bool fits = ! c->isOpen() || c->fitHeight (cardH - SlotCard::headerH - 8);
         const int w = c->preferredWidth();
         c->setBounds (x, pad, w, cardH);
         // 本物の画面は、全部見えているときだけ出す（はみ出した分は Mac の画面部品が切り抜けないため）
-        c->showHosted (x >= 0 && x + w <= viewW);
+        c->showHosted (fits && x >= 0 && x + w <= viewW);
         x += w + gap;
     }
     addBtn.setBounds (x, pad, 90, cardH);
@@ -348,10 +372,12 @@ void MacroKnob::refresh()
 void MacroKnob::resized()
 {
     auto r = getLocalBounds();
-    learnBtn.setBounds (r.removeFromBottom (22).reduced (6, 0));
-    r.removeFromBottom (3);
-    nameBtn.setBounds (r.removeFromBottom (22).reduced (2, 0));
-    knob.setBounds (r.reduced (4));
+    knob.setBounds (r.removeFromLeft (juce::jmin (r.getHeight(), r.getWidth() / 2)).reduced (2));
+    r.removeFromLeft (4);
+    r = r.withSizeKeepingCentre (r.getWidth(), juce::jmin (r.getHeight(), 50));
+    nameBtn.setBounds (r.removeFromTop (23));
+    r.removeFromTop (4);
+    learnBtn.setBounds (r.removeFromTop (23));
 }
 
 void MacroKnob::paint (juce::Graphics&) {}
@@ -412,14 +438,9 @@ void MacroKnob::showMenu()
 
 GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
-    addAndMakeVisible (view);
-    view.setScrollBarsShown (true, false);
-    view.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
-    view.setViewedComponent (&surface, false);
+    addAndMakeVisible (rack);
     screenBtn.onClick = [this] { toggleSize(); };
-    screenBtn.setTooltip ("Maximize inside the Logic plug-in window");
-    surface.setOpaque (true);
-    surface.addAndMakeVisible (rack);
+    screenBtn.setTooltip ("Fill the screen (like the green window button). Press again to go back");
     for (auto* b : { &rackBtn, &autoBtn, &autoListBtn, &screenBtn }) { styleButton (*b); addAndMakeVisible (b); }
     rackBtn.setTooltip ("Save / load the whole rack (effects, their settings, macros)");
     rackBtn.onClick = [this] { showRackMenu(); };
@@ -433,10 +454,10 @@ GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), p
     for (int m = 0; m < gr::numMacros; ++m)
     {
         knobs.push_back (std::make_unique<MacroKnob> (*this, m));
-        surface.addAndMakeVisible (*knobs.back());
+        addAndMakeVisible (*knobs.back());
     }
-    surface.addAndMakeVisible (linkBar);
-    surface.addAndMakeVisible (presetBar);
+    addAndMakeVisible (linkBar);
+    addAndMakeVisible (presetBar);
     linkBar.status = [this] (bool& lit) -> juce::String { lit = proc.link.on(); return lit ? juce::String ("on this LINK") : juce::String ("Plugin Link OFF"); };
     presetBar.showGainMatch (myp::GainMatch::paramId, [this] { return proc.gainMatch.readout(); });
 
@@ -450,7 +471,6 @@ GodRackEditor::GodRackEditor (GodRackProcessor& p) : AudioProcessorEditor (p), p
 GodRackEditor::~GodRackEditor()
 {
     stopTimer();
-    view.setViewedComponent (nullptr, false);
     proc.removeRackListener (this);
     proc.stopLearn();
     rack.cards.clear();   // 中の画面を先に消す
@@ -458,43 +478,48 @@ GodRackEditor::~GodRackEditor()
 
 void GodRackEditor::toggleSize()
 {
+    fit = gr::hostFit (*this);
     if (! expanded)
     {
-        const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
-        if (display == nullptr) return;
-        // メニューと Dock を除いた領域から、Logic の上下の操作欄と窓枠を引く。
-        const auto area = display->userBounds.toNearestInt();
-        expandedSize = { juce::jmax (700, area.getWidth() - 24),
-                         juce::jmax (360, area.getHeight() - 164) };
+        if (! fit.ok) return;
+        restoreSize = { getWidth(), getHeight() };
+        restorePos = gr::hostWindowTopLeft (*this, restoreX, restoreY);
+        expanded = true;
     }
-    expanded = ! expanded;
+    else expanded = false;
     screenBtn.setButtonText (expanded ? "RESTORE" : "MAXIMIZE");
-    screenBtn.setTooltip (expanded ? "Restore previous size" : "Maximize inside the Logic plug-in window");
     screenBtn.setToggleState (expanded, juce::dontSendNotification);
+    screenBtn.setTooltip (expanded ? "Back to the previous size and place" : "Fill the screen (like the green window button). Press again to go back");
     updateSize();
-    view.setViewPosition (0, 0);
+    // Logic が窓の大きさを変え終わってから、窓の場所を動かす
+    juce::Timer::callAfterDelay (120, [safe = juce::Component::SafePointer<GodRackEditor> (this)]
+    {
+        if (safe == nullptr) return;
+        if (safe->expanded) gr::moveHostWindowToScreenTopLeft (*safe);
+        else if (safe->restorePos) gr::setHostWindowTopLeft (*safe, safe->restoreX, safe->restoreY);
+    });
 }
 
 int GodRackEditor::contentHeight() const
 {
-    return topH + rack.contentHeight() + barH + 16 + macroH + footerH;
-}
-
-void GodRackEditor::layoutBody()
-{
-    const int h = juce::jmax (view.getHeight(), contentHeight() - topH);
-    const int scrollWidth = h > view.getHeight() ? view.getScrollBarThickness() : 0;
-    surface.setSize (view.getWidth() - scrollWidth, h);
-    rack.layout();
+    return topH + rack.contentHeight() + macroH + footerH;
 }
 
 void GodRackEditor::updateSize()
 {
-    const int h = expanded ? expandedSize.y : contentHeight();
-    const int w = expanded ? expandedSize.x : juce::jlimit (700, 4000, proc.editorWidth);
+    int w, h;
+    if (expanded && fit.ok) { w = fit.maxW; h = fit.maxH; }
+    else
+    {
+        w = juce::jlimit (700, 4000, proc.editorWidth);
+        h = contentHeight();
+        if (fit.ok) { h = juce::jmin (h, fit.maxH); w = juce::jmin (w, juce::jmax (700, fit.maxW)); }   // 画面より大きくしない（マクロが画面の外に出ない）
+        if (expanded) { w = restoreSize.x; h = restoreSize.y; }
+    }
+    h = juce::jmax (h, topH + 300 + macroH + footerH);
     setResizeLimits (700, h, juce::jmax (4000, w), h);
     if (getWidth() != w || getHeight() != h) setSize (w, h);
-    else layoutBody();
+    else rack.layout();
 }
 
 void GodRackEditor::rackAboutToChange (int uid)
@@ -518,6 +543,11 @@ void GodRackEditor::timerCallback()
     rackBtn.setButtonText ((proc.currentRackName().isNotEmpty() ? proc.currentRackName() : juce::String ("RACK")) + juce::String::fromUTF8 (" ▾"));
     static int tick = 0;
     if (++tick % 4 == 0) for (auto& k : knobs) k->refresh();
+    if (tick % 10 == 0)   // 0.5 秒ごと: 窓が別の画面へ動いたら、入る大きさを測り直す
+    {
+        const auto f = gr::hostFit (*this);
+        if (f.ok && (f.maxW != fit.maxW || f.maxH != fit.maxH || ! fit.ok)) { fit = f; updateSize(); }
+    }
     repaint (0, 0, getWidth(), topH);
 }
 
@@ -542,17 +572,12 @@ void GodRackEditor::paint (juce::Graphics& g)
         g.drawText (juce::String (proc.numSlots()) + " effects  /  latency " + juce::String (ms, 1) + " ms",
                 150 + trackWidth, 0, available - trackWidth, topH, juce::Justification::centredLeft);
 
-}
-
-void GodRackEditor::Surface::paint (juce::Graphics& g)
-{
-    g.fillAll (grui::bg);
-    auto mr = getLocalBounds().withTrimmedBottom (footerH).removeFromBottom (macroH).reduced (8, 6);
+    auto mr = getLocalBounds().withTrimmedBottom (footerH).removeFromBottom (macroH).reduced (8, 4);
     g.setColour (juce::Colour (0xff1a1d23));
     g.fillRoundedRectangle (mr.toFloat(), 12.0f);
     g.setColour (grui::dim);
     g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("MACRO", mr.getX() + 12, mr.getY() + 4, 80, 16, juce::Justification::centredLeft);
+    g.drawText ("MACRO", mr.getX() + 12, mr.getY() + 2, 80, 16, juce::Justification::centredLeft);
 }
 
 void GodRackEditor::resized()
@@ -568,25 +593,18 @@ void GodRackEditor::resized()
     top.removeFromRight (6);
     autoBtn.setBounds (top.removeFromRight (90));
 
-    view.setBounds (r);
-    layoutBody();
-}
-
-void GodRackEditor::Surface::resized()
-{
-    auto r = getLocalBounds();
     auto f = r.removeFromBottom (footerH).reduced (8, 8);
-    owner.presetBar.setBounds (f.removeFromRight (owner.presetBar.preferredWidth()));
+    presetBar.setBounds (f.removeFromRight (presetBar.preferredWidth()));
     f.removeFromRight (10);
-    owner.linkBar.setBounds (f.withSizeKeepingCentre (f.getWidth(), plink::LinkBar::height));
+    linkBar.setBounds (f.withSizeKeepingCentre (f.getWidth(), plink::LinkBar::height));
 
-    auto mr = r.removeFromBottom (macroH).reduced (8, 6);
-    mr.removeFromTop (20);
-    mr.reduce (8, 0);
-    const int kw = juce::jmin (150, mr.getWidth() / gr::numMacros);
-    for (auto& k : owner.knobs) k->setBounds (mr.removeFromLeft (kw).reduced (4, 0));
+    auto mr = r.removeFromBottom (macroH).reduced (8, 4);
+    mr.removeFromTop (18);
+    mr.reduce (10, 4);
+    const int kw = juce::jmin (180, mr.getWidth() / gr::numMacros);
+    for (auto& k : knobs) k->setBounds (mr.removeFromLeft (kw).reduced (4, 0));
 
-    owner.rack.setBounds (r.reduced (8, 6));
+    rack.setBounds (r.reduced (8, 6));
 }
 
 void GodRackEditor::choosePlugin (juce::Component& target, std::function<void (const gr::AuEntry&)> onPick)
@@ -662,7 +680,7 @@ void GodRackEditor::showRackMenu()
             if (safe == nullptr || r == 0) return;
             if (r == 2) { proc.rackFolder().createDirectory(); proc.rackFolder().revealToUser(); return; }
             if (r >= 100 && r - 100 < files.size()) { proc.loadRack (files[r - 100]); return; }
-            auto* w = new juce::AlertWindow ("Save rack", "Name:", juce::MessageBoxIconType::NoIcon, &surface);
+            auto* w = new juce::AlertWindow ("Save rack", "Name:", juce::MessageBoxIconType::NoIcon, this);
             w->addTextEditor ("name", proc.currentRackName());
             w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
             w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
