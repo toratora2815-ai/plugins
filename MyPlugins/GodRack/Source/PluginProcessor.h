@@ -173,6 +173,7 @@ public:
 
     juce::String trackName() const { const juce::ScopedLock sl (nameLock); return track; }
     int editorWidth = 1300;   // 保存する（開き直したときの幅）
+    bool fitScreen = true;    // 保存する: 窓を今の画面いっぱいに（MacBook / Sidecar の iPad）
 
 private:
     // juce::AudioProcessorListener（中のプラグインから）

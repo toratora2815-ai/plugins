@@ -832,6 +832,7 @@ std::unique_ptr<juce::XmlElement> GodRackProcessor::rackToXml (bool forPreset) c
     auto x = std::make_unique<juce::XmlElement> ("RACK");
     x->setAttribute ("nextUid", nextUid);
     x->setAttribute ("width", editorWidth);
+    x->setAttribute ("fitScreen", fitScreen);
     {
         const juce::ScopedLock sl (stateLock);
         for (auto& s : slots)
@@ -937,6 +938,7 @@ void GodRackProcessor::rackFromXml (const juce::XmlElement& x)
 
     nextUid = juce::jmax (1, x.getIntAttribute ("nextUid", 1));
     editorWidth = juce::jlimit (700, 4000, x.getIntAttribute ("width", editorWidth));
+    fitScreen = x.getBoolAttribute ("fitScreen", fitScreen);
     std::vector<std::pair<int, std::unique_ptr<juce::XmlElement>>> toLoad;
     for (auto* e : x.getChildWithTagNameIterator ("SLOT"))
     {

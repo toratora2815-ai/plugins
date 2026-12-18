@@ -27,7 +27,7 @@ public:
     void setOpen (bool o);
     int preferredWidth() const;
     int editorHeight() const { return hosted != nullptr ? natural.y : 0; }   // 画面の本来の高さ（縮める前）
-    bool fitHeight (int avail);   // 高すぎたら縮めてみる（縮められない画面は false）
+    bool fitTo (int availW, int availH);   // 大きさを変えられる画面は、場所いっぱいに広げる／縮める（変えられず入らない時は false）
     void showHosted (bool show);   // はみ出している間は本物の画面を隠す（Mac の画面部品は切り抜けないため）
     void dropHosted();
     void refresh();
@@ -49,7 +49,7 @@ private:
     bool hostedShown = true, tooTall = false;
     juce::Point<int> natural;          // 画面の本来の大きさ
     juce::Point<int> lastRequest;      // こちらから頼んだ大きさ
-    int lastTryAvail = -1;
+    juce::Point<int> lastTry { -1, -1 };
     std::unique_ptr<juce::AudioProcessorEditor> hosted;
     juce::TextButton onBtn, leftBtn, rightBtn, closeBtn, foldBtn;
 };
@@ -96,7 +96,8 @@ private:
 
 class GodRackEditor : public juce::AudioProcessorEditor,
                       private GodRackProcessor::Listener,
-                      private juce::Timer
+                      private juce::Timer,
+                      private juce::AsyncUpdater
 {
 public:
     explicit GodRackEditor (GodRackProcessor&);
@@ -105,6 +106,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void updateSize();
+    void updateSizeLater() { triggerAsyncUpdate(); }
     void choosePlugin (juce::Component& target, std::function<void (const gr::AuEntry&)> onPick);
 
     GodRackProcessor& proc;
@@ -116,18 +118,17 @@ private:
     void rackAboutToChange (int uid) override;
     void rackChanged() override;
     void timerCallback() override;
+    void handleAsyncUpdate() override { updateSize(); }
     void showRackMenu();
     void showAutoMenu();
 
-    // 最大化: Mac の緑のボタンと同じく、窓ごと画面（メニューバーと Dock を除く）にぴったり
-    bool expanded = false;
-    juce::Point<int> restoreSize;
-    double restoreX = 0, restoreY = 0;
-    bool restorePos = false;
-    gr::HostFit fit;
-    void toggleSize();
+    // FIT: 窓を今いる画面（メニューバー・Dock を除く）にぴったり。SCREEN ▾ で MacBook / iPad（Sidecar）を選ぶ
+    int roomW = 0, roomH = 0;   // 窓の今の左上から、画面の右下までに入るエディターの大きさ
+    bool measureRoom();
+    void showScreenMenu();
+    bool inUpdate = false;
     int contentHeight() const;
-    juce::TextButton screenBtn { "MAXIMIZE" };
+    juce::TextButton screenBtn { "SCREEN" };
     juce::TextButton rackBtn, autoBtn { "AUTO" }, autoListBtn;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt;
     std::vector<std::unique_ptr<MacroKnob>> knobs;

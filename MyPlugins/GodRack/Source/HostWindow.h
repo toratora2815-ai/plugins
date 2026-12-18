@@ -4,13 +4,20 @@
 
 namespace gr
 {
-// 今の画面（メニューバーと Dock を除く）に、窓の枠・Logic の上の欄ごと収まる「エディターの最大の大きさ」
-struct HostFit { bool ok = false; int maxW = 0, maxH = 0; };
-HostFit hostFit (juce::Component& editor);
 
 // 窓の左上の位置（Mac の画面の座標）。取れなければ false
 bool hostWindowTopLeft (juce::Component& editor, double& x, double& y);
 void setHostWindowTopLeft (juce::Component& editor, double x, double y);
 // 窓の左上を、今の画面の使える所の左上へ
 void moveHostWindowToScreenTopLeft (juce::Component& editor);
+}
+
+namespace gr
+{
+// つながっている画面（MacBook の画面・Sidecar の iPad など）の名前
+juce::StringArray screenNames();
+// 窓を n 番目の画面の左上へ
+void moveHostWindowToScreen (juce::Component& editor, int n);
+// 窓が今いる画面の番号（分からなければ -1）
+int hostScreenIndex (juce::Component& editor);
 }
