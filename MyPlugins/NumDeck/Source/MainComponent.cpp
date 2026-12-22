@@ -19,6 +19,7 @@ namespace
     // タイルの番号（添字 0〜8 = キー 1〜9、添字 9 = キー 0、添字 10 = キー .）
     constexpr int kLearnModeKey = 100;    // learnIndex がこれなら、モード切替のキーを覚えさせている
     constexpr int kLearnToggleKey = 101;  // learnIndex がこれなら、ON / OFF のキーを覚えさせている
+    constexpr int kLearnLockKey = 102;    // learnIndex がこれなら、画面の固定のキーを覚えさせている
     juce::String keyNumber (int index) { return index == 10 ? juce::String (".") : juce::String ((index + 1) % 10); }
 
     // コントローラーのボタン表示のような、キーキャップ
@@ -183,6 +184,10 @@ MainComponent::MainComponent()
         else if (learnIndex == kLearnModeKey)
         {
             if (! (code == 53 && mods == 0)) { deck.modeKey = code; deck.save(); }
+        }
+        else if (learnIndex == kLearnLockKey)
+        {
+            if (! (code == 53 && mods == 0)) { deck.lockKey = code; deck.save(); }
         }
         else if (! (code == 53 && mods == 0)) // Esc だけならやめる
         {
@@ -520,7 +525,7 @@ void MainComponent::paintHeader (juce::Graphics& g)
             g.setColour (card.brighter (0.2f));
             g.fillRoundedRectangle (r, r.getHeight() / 2);
         }
-        g.setColour (sel ? juce::Colour (0xff06121c) : sub);
+        g.setColour (sel ? juce::Colour (0xff06121c) : sub.withMultipliedAlpha (deck.locked ? 0.4f : 1.0f));
         g.setFont (font (compact ? 10.0f : 12.0f, true));
         g.drawFittedText (compact && m == Deck::ModeLogic ? juce::String ("Logic") : Deck::modeName (m),
                           modeTabs[m], juce::Justification::centred, 1, 0.7f);
@@ -529,8 +534,8 @@ void MainComponent::paintHeader (juce::Graphics& g)
     // ページ（左右の / と * はテンキーの / と *）
     const bool hoverPrev = prevPage.contains (getMouseXYRelative()), hoverNext = nextPage.contains (getMouseXYRelative());
     const float kh = compact ? 18.0f : 22.0f;
-    drawKeycap (g, prevPage.getX(), prevPage.getCentreY(), "/", hoverPrev ? 1.0f : 0.7f, kh);
-    drawKeycap (g, nextPage.getX(), nextPage.getCentreY(), "*", hoverNext ? 1.0f : 0.7f, kh);
+    drawKeycap (g, prevPage.getX(), prevPage.getCentreY(), "/", deck.locked ? 0.25f : hoverPrev ? 1.0f : 0.7f, kh);
+    drawKeycap (g, nextPage.getX(), nextPage.getCentreY(), "*", deck.locked ? 0.25f : hoverNext ? 1.0f : 0.7f, kh);
     for (int i = 0; i < deck.numVisible(); ++i)
     {
         const int pg = deck.visiblePage (i);
@@ -546,12 +551,30 @@ void MainComponent::paintHeader (juce::Graphics& g)
             g.setColour (modeAccent());
             g.drawRoundedRectangle (r.toFloat().reduced (1.0f), 6.0f, 2.0f);
         }
-        g.setColour (sel ? text : sub);
-        g.setFont (font (compact ? 11.0f : 14.0f, sel));
-        g.drawFittedText (deck.pageName (pg), r.reduced (2, 0), juce::Justification::centred, 1, 0.6f);
+        const bool lockedHere = sel && deck.locked;
+        const auto tabFont = font (compact ? 11.0f : 14.0f, sel);
+        auto nameArea = r.reduced (2, 0);
+        if (lockedHere)
+        {
+            // 固定中: ページの名前の左に錠前
+            const float lw = compact ? 8.0f : 11.0f, gap = compact ? 3.0f : 6.0f;
+            const float tw = juce::jmin ((float) juce::GlyphArrangement::getStringWidthInt (tabFont, deck.pageName (pg)),
+                                         (float) nameArea.getWidth() - lw - gap);
+            const float x = (float) nameArea.getCentreX() - (lw + gap + tw) * 0.5f, cy = (float) nameArea.getCentreY();
+            juce::Path shackle;
+            shackle.addCentredArc (x + lw * 0.5f, cy - lw * 0.1f, lw * 0.3f, lw * 0.42f, 0.0f,
+                                   -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+            g.setColour (warn);
+            g.strokePath (shackle, juce::PathStrokeType (compact ? 1.3f : 1.7f));
+            g.fillRoundedRectangle (x, cy - lw * 0.1f, lw, lw * 0.75f, 1.5f);
+            nameArea = nameArea.withLeft ((int) (x + lw + gap)).withWidth ((int) std::ceil (tw) + 2);
+        }
+        g.setColour (lockedHere ? warn : sel ? text : sub.withMultipliedAlpha (deck.locked ? 0.4f : 1.0f));
+        g.setFont (tabFont);
+        g.drawFittedText (deck.pageName (pg), nameArea, juce::Justification::centred, 1, 0.6f);
         if (sel)
         {
-            g.setColour (modeAccent());
+            g.setColour (lockedHere ? warn : modeAccent());
             g.fillRoundedRectangle (r.withSizeKeepingCentre (r.getWidth() - (compact ? 8 : 24), compact ? 2 : 3)
                                      .withBottomY (r.getBottom()).toFloat(), 1.5f);
         }
@@ -912,6 +935,7 @@ void MainComponent::paintLearning (juce::Graphics& g)
         g.setFont (font (11.0f));
         g.drawText (learnIndex == kLearnToggleKey ? juce::String::fromUTF8 ("ON / OFF の切り替え")
                   : learnIndex == kLearnModeKey ? juce::String::fromUTF8 ("モードの切り替え")
+                  : learnIndex == kLearnLockKey ? juce::String::fromUTF8 ("画面の固定 / 解除")
                                                 : deck.pageName (learnPage) + juce::String::fromUTF8 (" ・ テンキー ") + keyNumber (learnIndex),
                     t.removeFromTop (18), juce::Justification::centred);
         g.setColour (text);
@@ -934,6 +958,7 @@ void MainComponent::paintLearning (juce::Graphics& g)
     g.setFont (font (13.0f));
     g.drawText (learnIndex == kLearnToggleKey ? juce::String::fromUTF8 ("テンキーの ON / OFF の切り替え")
               : learnIndex == kLearnModeKey ? juce::String::fromUTF8 ("モード（Logic Pro / 業務）の切り替え")
+              : learnIndex == kLearnLockKey ? juce::String::fromUTF8 ("今の画面の固定 / 解除")
                                             : deck.pageName (learnPage) + juce::String::fromUTF8 (" ページ ・ テンキー ") + keyNumber (learnIndex),
                 t.removeFromTop (20), juce::Justification::centred);
     g.setColour (text);
@@ -1007,10 +1032,10 @@ void MainComponent::mouseDown (const juce::MouseEvent& e)
         juce::Timer::callAfterDelay (120, [] { KeyTap::activateLastApp(); });
     };
     for (int m = 0; m < Deck::kModes; ++m)
-        if (modeTabs[m].contains (p)) { deck.setMode (m); done(); return; }
+        if (modeTabs[m].contains (p)) { if (! deck.refuseWhileLocked()) deck.setMode (m); done(); return; }
     if (statusPill.contains (p))   { deck.enabled = ! deck.enabled; deck.save(); done(); return; }
-    if (prevPage.contains (p))     { deck.stepPage (-1); done(); return; }
-    if (nextPage.contains (p))     { deck.stepPage (1); done(); return; }
+    if (prevPage.contains (p))     { if (! deck.refuseWhileLocked()) deck.stepPage (-1); done(); return; }
+    if (nextPage.contains (p))     { if (! deck.refuseWhileLocked()) deck.stepPage (1); done(); return; }
     // タブは離したときに決める（そのまま離せばそのページへ、ほかのタブまでドラッグすれば並べ替え）
     for (int i = 0; i < deck.numVisible(); ++i)
         if (pageTabs[i].contains (p)) { pressTab = i; dropTab = -1; draggingTab = false; return; }
@@ -1054,7 +1079,7 @@ void MainComponent::mouseUp (const juce::MouseEvent&)
         const bool dragged = draggingTab;
         pressTab = dropTab = -1;
         draggingTab = false;
-        if (! dragged)          deck.setPage (deck.visiblePage (from));
+        if (! dragged)          { if (! deck.refuseWhileLocked()) deck.setPage (deck.visiblePage (from)); }
         else if (to >= 0)       deck.moveTab (from, to);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         resized();
@@ -1316,6 +1341,11 @@ void MainComponent::showSettingsMenu()
                         + (deck.modeKey >= 0 ? keyName (deck.modeKey) : juce::String::fromUTF8 ("なし")));
     m.addItem (6, juce::String::fromUTF8 ("切り替えのキーを覚えさせる\xe2\x80\xa6"));
     m.addItem (7, juce::String::fromUTF8 ("キーで切り替えない（画面のクリックだけ）"), true, deck.modeKey < 0);
+    m.addSectionHeader (juce::String::fromUTF8 ("今の画面を固定 / 解除するキー：")
+                        + (deck.lockKey >= 0 ? keyName (deck.lockKey) : juce::String::fromUTF8 ("なし")));
+    m.addItem (8, juce::String::fromUTF8 ("今の画面を固定する"), true, deck.locked);
+    m.addItem (9, juce::String::fromUTF8 ("固定のキーを覚えさせる\xe2\x80\xa6"));
+    m.addItem (12, juce::String::fromUTF8 ("キーで固定しない（このメニューだけ）"), true, deck.lockKey < 0);
     m.addSeparator();
     m.addItem (5, juce::String::fromUTF8 ("このページの名前を変える\xe2\x80\xa6"));
     {
@@ -1398,6 +1428,9 @@ void MainComponent::showSettingsMenu()
                          if (r == 33) safe->exportSettings();
                          if (r == 34) safe->importSettings();
                          if (r == 7) { d.modeKey = -1; d.save(); }
+                         if (r == 8) d.toggleLock();
+                         if (r == 9) safe->startLearning (0, kLearnLockKey);
+                         if (r == 12) { d.lockKey = -1; d.save(); }
                          if (r == 40) { d.chromeProfile.clear(); d.chromeProfileName.clear(); d.save(); }
                          if (r > 40 && r - 41 < (int) profiles.size())
                          {

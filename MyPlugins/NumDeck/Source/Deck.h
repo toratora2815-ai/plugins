@@ -209,6 +209,8 @@ namespace numdeck
         int toggleKey = ToggleClear;
         int toggleKeyCode = -1;  // ToggleLearned のときのキー（Home など）
         int modeKey = 115;  // モード（Logic Pro / 業務）を切り替えるキー。最初は Home。-1 = なし
+        int lockKey = 119;  // 今の画面（モードとページ）を固定・解除するキー。最初は End。-1 = なし
+        bool locked = false;  // 固定中（保存しない。起動したときはいつも解除）
         juce::String windowState;  // ウィンドウの位置と大きさ
         juce::String chromeProfile, chromeProfileName;  // リンクを開く Chrome のアカウント（空 = いつもの）
 
@@ -284,10 +286,26 @@ namespace numdeck
             const bool now = isVisible (mode, p);
             if (visible && ! now) o.push_back (p);
             if (! visible && now && o.size() > 1) o.erase (std::find (o.begin(), o.end(), p));
-            if (! isVisible (mode, page())) setPage (o.front());
+            if (! isVisible (mode, page())) { locked = false; setPage (o.front()); }
             save();
         }
         void setMode (int m) { mode = juce::jlimit (0, kModes - 1, m); save(); }
+
+        // 画面の固定。固定中はモードもページも変わらない（タイルと ON / OFF はそのまま使える）
+        void toggleLock()
+        {
+            locked = ! locked;
+            hud ((locked ? jp ("固定：") : jp ("固定を解除：")) + pageName (page()));
+            changed();
+        }
+        // 固定中なら、変えられないことを知らせて true
+        bool refuseWhileLocked() const
+        {
+            if (locked)
+                hud (jp ("固定中：") + pageName (page())
+                     + (lockKey >= 0 ? jp ("（") + keyName (lockKey) + jp (" で解除）") : juce::String()));
+            return locked;
+        }
 
         juce::String pageName (int p) const { return names[(size_t) mode][(size_t) p]; }
         void setPageName (int p, const juce::String& n)
@@ -554,7 +572,7 @@ namespace numdeck
 
             if (isPageKey)
             {
-                if (down && ! repeat) { stepPage (pad == PadMultiply ? 1 : -1); hud (pageName (page())); changed(); }
+                if (down && ! repeat && ! refuseWhileLocked()) { stepPage (pad == PadMultiply ? 1 : -1); hud (pageName (page())); changed(); }
                 return true;
             }
 
@@ -585,8 +603,15 @@ namespace numdeck
                 if (down && ! repeat) { enabled = ! enabled; hud (enabled ? "ON" : "OFF"); changed(); }
                 return true;
             }
+            // 固定のキー。テンキーが OFF の間は普通の End として通す
+            if (lockKey >= 0 && keyCode == lockKey && keyCode != modeKey)
+            {
+                if (! enabled) return false;
+                if (down && ! repeat) toggleLock();
+                return true;
+            }
             if (modeKey < 0 || keyCode != modeKey) return false;
-            if (down && ! repeat) { setMode (mode == ModeLogic ? ModeWork : ModeLogic); hud (modeName (mode) + " / " + pageName (page())); changed(); }
+            if (down && ! repeat && ! refuseWhileLocked()) { setMode (mode == ModeLogic ? ModeWork : ModeLogic); hud (modeName (mode) + " / " + pageName (page())); changed(); }
             return true;
         }
 
@@ -637,6 +662,7 @@ namespace numdeck
             if (! from.existsAsFile() || ! from.loadFileAsString().contains ("<PROPERTIES")) return false;
             if (! from.copyFileTo (settingsFile())) return false;
             props->reload();
+            locked = false;
             load();
             return true;
         }
@@ -655,6 +681,7 @@ namespace numdeck
             props->setValue ("toggleKey", toggleKey);
             props->setValue ("toggleKeyCode", toggleKeyCode);
             props->setValue ("modeKey", modeKey);
+            props->setValue ("lockKey", lockKey);
             props->setValue ("window", windowState);
             props->setValue ("chromeProfile", chromeProfile);
             props->setValue ("chromeProfileName", chromeProfileName);
@@ -702,6 +729,7 @@ namespace numdeck
             if (toggleKey == ToggleLearned && toggleKeyCode < 0) toggleKey = ToggleClear;
             windowState = props->getValue ("window");
             modeKey     = props->getIntValue ("modeKey", 115);
+            lockKey     = props->getIntValue ("lockKey", 119);
             chromeProfile     = props->getValue ("chromeProfile");
             chromeProfileName = props->getValue ("chromeProfileName");
             for (int m = 0; m < kModes; ++m)

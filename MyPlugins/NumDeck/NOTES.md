@@ -58,3 +58,4 @@ v1.25.1: 低レイテンシ（lowLatency）は Logic のメニュー「録音 > 
 v1.26.0: iPad サイドカー 入 / 切（"!sidecar"、KeyTap::toggleSidecar）。公開 API がないので SidecarCore.framework を dlopen して SidecarDisplayManager の sharedManager / devices / connectedDevices / connectToDevice:completion: / disconnectFromDevice:completion: を呼ぶ（無ければ「切り替えられません」と出すだけ）。つながっていれば全部切る、なければ名前に iPad が入った機器へ。メニューバーのアイコンにも「iPad サイドカー」（5、つながっていればチェック）。タイルには自動で置いていない
 v1.26.1: サイドカーの相手を名前で探さない（本人の iPad の名前は「〜の iPhone」で「見つかりません」になった）。localizedDeviceType / model / deviceTypeIdentifier に iPad、なければ offersAdditionalDisplay の機器
 v1.27.0: メニューバーに iPad のアイコン（Num Deck のアイコンの左）を足した。クリック 1 回でサイドカー入 / 切（タグ 5 で onPick）。つながっている間は ipad.landscape.badge.play、3 秒ごとと入 / 切の後に表示を更新
+v1.28.0: 今の画面の固定（Deck::locked・lockKey、最初は End=119）。固定中は modeKey・/ と *・画面のモードとタブのクリックを refuseWhileLocked で止める（キーは飲み込む）。タイルと ON / OFF は使える。locked は保存しない（起動時は解除）。enabled が OFF の間は End を通す
