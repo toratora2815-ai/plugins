@@ -507,7 +507,6 @@ namespace numdeck
         }
         else
             item.button.title = @"Num";
-        item.button.toolTip = @"Num Deck";
 
         NSMenu* menu = [[NSMenu alloc] initWithTitle: @"Num Deck"];
         menu.delegate = target;
@@ -597,11 +596,14 @@ namespace numdeck
     {
         if (sidecarItem == nil) return;
         const bool on = KeyTap::sidecarConnected();
+        // 変わったときだけ描き直す。吹き出し（toolTip）は付けない（3 秒ごとに付け直すと、触っていないのに出てくる）
+        static int shown = -1;
+        if (shown == (int) on) return;
+        shown = (int) on;
         NSImage* img = [NSImage imageWithSystemSymbolName: on ? @"ipad.landscape.badge.play" : @"ipad.landscape"
                                  accessibilityDescription: @"iPad サイドカー"];
         if (img != nil) { [img setTemplate: YES]; sidecarItem.button.image = img; sidecarItem.button.title = @""; }
         else            sidecarItem.button.title = on ? @"iPad●" : @"iPad";
-        sidecarItem.button.toolTip = on ? @"サイドカー中（クリックで切って iPad 単体に）" : @"クリックで iPad をサイドカー（Mac の画面の続き）に";
     }
 
     bool KeyTap::sidecarConnected()

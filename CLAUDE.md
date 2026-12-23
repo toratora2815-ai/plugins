@@ -137,7 +137,7 @@
 ### 単体 Mac アプリ（.app）
 - Reference Monitor（ReferenceMonitor）1.6.0 … 他人の曲との聴き比べ（macOS 14.2〜、プロセスタップで Logic とミュージックの音を受ける）
 - Mix Time Machine（MixTimeMachine）1.0.0 … バウンス履歴と聴き比べ
-- Num Deck（NumDeck）1.28.0 … テンキーに Logic などの操作を割り当てる（3×3 タイル画面、Logic Pro / 業務モード、マクロ、2 画面）
+- Num Deck（NumDeck）1.28.1 … テンキーに Logic などの操作を割り当てる（3×3 タイル画面、Logic Pro / 業務モード、マクロ、2 画面）
 - Idea Catcher（IdeaCatcher）1.5.0 … 思いつきの鼻歌を録って、キー・テンポ入りの MIDI にするメニューバー常駐アプリ
 - Sound Sketch（SoundSketch）1.0.0 … 口マネで手元のサンプルを探す
 - Aside（Aside）1.1.0 … ひとりごと秘書

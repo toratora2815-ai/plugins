@@ -59,3 +59,4 @@ v1.26.0: iPad サイドカー 入 / 切（"!sidecar"、KeyTap::toggleSidecar）�
 v1.26.1: サイドカーの相手を名前で探さない（本人の iPad の名前は「〜の iPhone」で「見つかりません」になった）。localizedDeviceType / model / deviceTypeIdentifier に iPad、なければ offersAdditionalDisplay の機器
 v1.27.0: メニューバーに iPad のアイコン（Num Deck のアイコンの左）を足した。クリック 1 回でサイドカー入 / 切（タグ 5 で onPick）。つながっている間は ipad.landscape.badge.play、3 秒ごとと入 / 切の後に表示を更新
 v1.28.0: 今の画面の固定（Deck::locked・lockKey、最初は End=119）。固定中は modeKey・/ と *・画面のモードとタブのクリックを refuseWhileLocked で止める（キーは飲み込む）。タイルと ON / OFF は使える。locked は保存しない（起動時は解除）。enabled が OFF の間は End を通す
+v1.28.1: メニューバーのアイコンの吹き出し（toolTip）をやめた。3 秒ごとに付け直していたので、触っていないのに「クリックで iPad をサイドカー…」が出ていた（本人「キモい」）。アイコンもつながり方が変わったときだけ描き直す
