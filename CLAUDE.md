@@ -49,17 +49,7 @@
     自前のプリセット画面があるもの（Lumen Rooms）は `PresetBar (…, true)` で取り消し・やり直しだけ
   - Plugin Link … `plink::Link link { plink::kind<名前>, apvts };`、ID `linkGroup`（makeGroupParameter）、エディターに LinkBar。
     PluginLink.h に Kind を足し、相性のいい相手と「何を送って何に使うか」を決める（プラグインを 1 つにまとめるのではなく、別々のまま連携）
-  - GAIN MATCH（2026-11-09 本人の指示「ゲインマッチがないのはゴミ」）… `MyPlugins/Shared/GainMatch.h`。ON なら入れても・つまみをいじっても音量が変わらない、OFF なら自由。既定 OFF。
-    レイアウトに `myp::GainMatch::makeParameter()`（ID `gainMatch`、版のヒント 10＝Logic のパラメーター番号をずらさないため）、
-    プロセッサーに `myp::GainMatch gainMatch { *this, myPresets };`（apvts・myPresets より後）、
-    prepareToPlay で `prepare`、processBlock の最初に `measureInput`（入口の NaN・無限大もここで 0 に直すので、入口を別のバッファへ写す・入口メーターを測るのはこの後。2026-11-19）・最後に `process (buffer, ch, 遅れ, amount)`、状態の保存・読み込みで `saveTo` / `loadFrom`、
-    内蔵プリセットを読む関数の最後で `gainMatch.requestRelearn()`、updateTrackProperties で `gainMatch.setTrackName`、エディターで `presetBar.showGainMatch (myp::GainMatch::paramId, …)`（ボタンはプリセット欄の左端）。
-    測り方は「ON にした時・プラグインの画面でつまみを触った時・プリセットや UNDO を使った時・別のトラックへコピーした時（トラック名で判断）だけ、入口が鳴っている所（と止まってから 3 秒の残り）を K 特性で測る。
-    3 秒でほぼ決まり、10 秒たまったら固定」（追いかけ続けない＝コンプにならない。オートメーションの再生・Logic 側の操作では測り直さない。開き直しても固定した値のまま）。上げるのは +12 dB まで。
-    amount: MIX 90〜100%（センド使い）は少しずつ 0 へ、DELTA・ソロ・BYPASS など比べる元がない間は 0。最後にリミッターがあるなら ON の間 `limitBoost (0)`。
-    内蔵プリセットで全部を初期値に戻す処理からは `gainMatch` を外す。数値テストは build/gmtest/main.cpp（コミットしない）。
-    付けないもの: 音を変えない測定器（Balance Scope）、音量を変えるのが仕事のもの（Gain Stage・Fader Pilot）、音源（Sample Sculptor・AIO Guitar・Vox Chop・Hybrid Kit）。
-    前からある Horizon Spread `autoGain`・Fire Box `unity`・Mod Host `autoGain` は ID はそのまま、表示を GAIN MATCH にして同じ場所に置いた（2026-11-12: HS・Fire Box も ON の間は OUTPUT / IN で音量を変えないようにそろえた）
+  - GAIN MATCH … `MyPlugins/Shared/GainMatch.h`、既定 OFF。測定器・音量を変えるのが仕事のもの・音源には付けない。付ける・直す前に `docs/claude-details.md` の「GAIN MATCH の付け方」を読む
   - 画面のいちばん下に「LINK 欄＋GAIN MATCH・プリセット・取り消し欄」（1 段 40 px か 2 段 72 px。GAIN MATCH が入ってプリセット欄が約 550 px になったので、LINK 欄に追加のつまみがあって幅 1200 未満なら 2 段）
 
 ## 専門の係（サブエージェント、`.claude/agents/`）
@@ -83,7 +73,7 @@
 - Artifacts は90日で消える。消えたら Actions →「Build plugins」→「Run workflow」で、`only` に名前を入れてビルドし直す
 
 ## 作ったもの
-細かい仕組み・ID・版ごとの変更は各フォルダの `NOTES.md`（Claude 用の作業メモ）、本人向けの説明は `README.md`。
+ここは 1 製品 1 行。くわしい説明は `docs/claude-details.md`、細かい仕組み・ID・版ごとの変更は各フォルダの `NOTES.md`（Claude 用の作業メモ）、本人向けの説明は `README.md`。
 版を上げたら NOTES.md に 1 行足し、ここは「何用か・最新版・つながる相手」が変わったときだけ直す。一覧は `MyPlugins/README.md` にも。
 
 ### 迷ったときの早見
@@ -106,108 +96,52 @@
 - エフェクトをまとめて並べる・iPad で触る: God Rack（中に AU を何個でも。画面で触ったつまみがそのままオートメーションに）。1 個のつまみを LFO などで揺らすのは Mod Host（God Rack に MOD は足さない）
 - 参照曲まわりの新機能は Reference Monitor にだけ足す（Balance Scope の REF と二重にしない）。Mod Host は「中のプラグインのつまみを動かす」役。帯域・歪み・自動ゲインはこれ以上足さない（Forge Strip の仕事）
 
+### 忘れると困ること
+- **仕事のリンク（URL）は公開リポジトリに書かない**。Num Deck の本人の設定ファイル（~/Library/Application Support/Num Deck）にだけ入れる
+- ソースを共有しているので、変えたら相手もビルドする: My Tremolo → AIO Guitar・My Filter・My Crystal・Retro Retro / Wool Fuzz・Porch Drive → AIO Guitar
+- 音のファイル（Logic の録音など）・相手製品の録音データはリポジトリに入れない
+- AIO Guitar に足すのは AMP の前の足元のペダルだけ（箱は 7 個で打ち止め）。ディレイ・リバーブ・DOUBLE は入れない。アンプは今の 5 種類を残して足す
+- Vox Chop に空間系・歪み・ボコーダー・ケロケロは入れない。Horizon Spread の歌・ギター用プリセットは消さない
+- 製品を直す・機能を足す前に、`docs/claude-details.md` のその製品の項と、フォルダの NOTES.md を読む（本人が決めた「入れないもの」が書いてある）
+
 ### プラグイン（AU）
-- Wool Fuzz（WoolFuzz）1.1.0 … ビッグマフ系ファズ。SUSTAIN / TONE / VOLUME。Gain Stage から LEVEL MATCH を受ける
-- Porch Drive（PorchDrive）1.1.0 … BD-2系ブルースドライブ。LEVEL / TONE / GAIN。Gain Stage から LEVEL MATCH を受ける
-- Lumen Rooms（LumenRooms）1.5.1 … 映画・ポップス向けの広くなめらかな部屋のリバーブ（初期反射＋リバーブ、ECHO、EQ、テンポ同期、FREEZE、自前のプリセット画面）。Fader Pilot から VOCAL DUCK
-- Elder Verb（ElderVerb）1.1.1 … 70〜80 年代のデジタルリバーブ機材ふう。22 モード、COLOR 70s/80s/NOW、本物の .vpreset を読める。Fader Pilot から VOCAL DUCK
-- Meld Verb（MeldVerb）1.2.1 … EARLY / PLATE / HALL を三角形の BLEND パッドで混ぜる。SMOOTHING・LEARN・UNMASK、SHAPE タブ。Fader Pilot から VOCAL DUCK
-- Balance Scope（BalanceScope）1.3.1 … 帯域バランス解析。ジャンル別目標カーブ、REF A/B/C、ラウドネス。出すぎの帯域とオケの音量を送り、Hush Field の削り量・Gain Stage の GAIN を表示
-- Horizon Spread（HorizonSpread）1.4.2 … ステレオ感の全部入り（Side だけ加工）。SHAPE / CREATE ページ、GAIN MATCH（ID autoGain）、内蔵プリセット。Fader Pilot が歌っている間 SPREAD を下げる
-- Hush Field（HushField）1.2.3 … 動的レゾナンス抑制。帯域カーブ 8 本、STEREO L/R・M/S、SC、LINEAR PHASE / LOW LATENCY。Balance Scope の出すぎ帯域を受け、削り量を送る
-- Fader Pilot（FaderPilot）1.2.0 … ボーカルのフェーダーを自動で上げ下げ（遅延ゼロ）。AUTO RIDE / WRITE / FOLLOW MUSIC。フェーダー位置と「歌っているか」を送る
-- Gain Stage（GainStage）1.1.0 … トラックの入口の音量をワンクリックでそろえる（遅延ゼロ）。LEARN（鳴っている所だけ 5 秒測り GAIN を 1 回入れる）、TARGET / RMS・PEAK / Ø / MONO / SWAP、IN/OUT メーター。結果は apvts.state の "learnInfo"。GAIN / TARGET などを送る
-- Sample Sculptor（SampleSculptor）1.2.0 … サンプル編集（AU 音源 aumu Smsc）。切り取り→PITCH→STRETCH→形→REVERSE→ROOM→DRIVE→TONE→FADE→NORMALIZE、A/B、ドラッグで Logic へ。LINK 欄だけ
-- Echo Drift（EchoDrift）1.3.3 … テープ・BBD・ラジオ・コーラス系 31 スタイルのディレイ（市販の定番ディレイを測って合わせ込み）。SINGLE / DUAL / PING-PONG / RHYTHM。Fader Pilot から VOCAL DUCK
-- Fire Box（FireBox）1.2.2 … 太く・大きくする全部入り（本人の持っている市販プラグインを測って、音の処理を同じ動きに合わせ込み）。IN / BASS / THICK / BODY / COMP⇄OTT / SOFT CLIP / CRUNCH / MIX / LOUD / OUT、GAIN MATCH（ID unity、4 秒平均で追う。1.2.1 から IN・OUT の分も戻す）・LIVE・192k・BYPASS。測定の道具は build/fuellab（コミットしない）。Plugin Link は Gain Stage で MATCH
-  v1.1.0: OTT 作り直し（88 Hz の分割は Q の違う 2 段ずつ、dB 型検出器を持ち上げ用・下げ用に、OTT 時の MIX のドライも帯域分けを通す、量の表 29 段階）。FUEL との差 量24 dB で −33 dB
-- Mod Host（ModHost）1.2.0 … 好きな AU を中に読み込み、MOD 1〜4（LFO / ENV / SIDECHAIN / RANDOM / STEPS / LINK）でつまみを動かす。3 帯域・DRIVE・MORPH・前後の解析
-- AIO Guitar（AIOGuitar）0.9.0 … 本人のエレキをライン録りした音で鳴らす全部入りギター音源（AU 音源 aumu Aiog ＋単体アプリ、CMakeLists の ALSO_APP で AIOGuitar-App.zip も）。
-  MY GUITAR（カポで録った数十音 → 弦・フレットを自動判定、音程・音量を自動補正、録音のビビり（途中で弦がフレットに当たる音）を見つけて増えた分だけ下げる Fix Buzz（0.5.0、BuzzFix.h）、ダウン/アップ交互、1 弦 1 音、強さ SOFT / MEDIUM / HARD の 3 層、STRUM で和音を弦の順にずらす、単体アプリは RECORD GUIDE で 1 音ずつ案内しながら録る。0.9.0 で「自由に弾く」= 弦だけ選んで好きなフレットを好きな順に、音の高さからフレットを当てる。弦は音色で当てない（2026-12-02 本人））/ SCORE（タブ譜で 1 音ずつ奏法、FOLLOW LOGIC と PLAY IN SYNC）/ EFFECTS / AMP の 4 ページ。
-  2026-11-08 本人の判断で全部入り。EFFECTS は BELLOWS WAH（0.7.0、ワウ。AUTO・CC11 / CC4、WahDSP.h）・WINDMILL（0.8.0、フェイザー PHASE（定番 4 段の回路の値）/ ヴァイブ VIBE（ランプと光センサー）、
-  SPEED・SYNC・DEPTH・COLOR、揺れは曲の位置に固定、200 Hz から下は揺らさない、PhaserDSP.h。これで箱は 7 個で打ち止め。ほかのトラック用のフェイザーが欲しくなったら My Filter に足す）・Cotton Comp（AIO Guitar だけ）・DRIVE A / B（0.6.0、どちらも 5 機種から選ぶ: Porch Drive・Wool Fuzz（単体と同じ DSP を WoolFuzzDSP.h・PorchDriveDSP.h で共有。変えたら AIO Guitar もビルド）と AIO だけの Hearth Drive（TS 系）・Brass Boost（トレブルブースター）・Barn Dist（RAT 系）、回路をそのまま式に、DrivePedals.h・DriveSlot.h）と AMP・TREM（0.4.0、My Tremolo の小型版。MyTremoloDSP.h を共有。My Tremolo の Source を変えたら AIO Guitar もビルド）を好きな順に並べる（ドラッグ / ◀ ▶、CAB はいつも最後、Rig.h）。ディレイ・リバーブは入れない（内蔵リバーブも 0.3.0 で外した。自作を後ろに）。
-  AMP は 5 種類＋キャビ 5 種類（か IR）＋マイク 3 種類・位置・距離。Logic の Amp Designer を 57 通りバウンスして合わせ込み（build/AmpLab、AmpTables.h は自動生成）。Plugin Link は LINK 欄だけ（Kind 17 は未登録）
-  2026-11-11 本人: AIO に入れるのは AMP の前の足元のペダルだけ（2 回目ワウ、3 回目フェイザー／ヴァイブ、箱は 7 個・歪みは 6〜7 機種まで）、アンプは今の 5 種類を残して足す（Guitar Rig は無料版だけなので見送り）。DOUBLE は AIO に作らず、AIO の後ろに Twin Take（2026-11-12 本人）。
-  この Mac の Guitar Rig 7 は無料版（Player）で、Pro の部品は測れない（NOTES.md の DRIVE A / B）
-- Forge Strip（ForgeStrip）1.3.2 … 11 モジュールのチャンネルストリップ（並び替え可、最後にリミッター）。Plugin Link の相手だった Forge Mixer は削除（受け取る処理と独自の種類 200 / 201 はソースに残っている）
-- Vox Chop（VoxChop）1.0.0 … 自分の声を別の声に変えて、切って鍵盤で弾く AU 音源（aumu Vxch）。CAPTURE（サイドチェーン）かファイル → 後から丸ごと計算（TD-PSOLA、VoxEngine.h）。
-  VOICE MAP（高さ × 体の大きさ）・BREATH・GRIT・ROBOT・ALIEN・声のプリセット 23 個 / AUTO（言葉の切れ目）・GRID で最大 64 片を C1 から / 片ごとの設定・MELODIC・WHOLE / 片・全部・MIDI・全体をドラッグで Logic へ。
-  空間系・歪み・ボコーダー・ケロケロは入れない（自作と Logic 標準を後ろに）。Plugin Link は LINK 欄だけ（Kind 18 は未登録）
-- Drum Transient（DrumTransient）1.1.0 … ドラム専用のトランジェント・リミッター（Uni-L を測って合わせ込み、ドラム用に絞った）。PUSH / PUNCH / BODY / CLIP⇄LIMIT / RELEASE / LOW KEEP / CEILING、LINK・DELTA、
-  LEARN（PUSH を自動で 1 回）、ATTACK と BODY を流す表示、内蔵プリセット 6 個。キック・スネアは Fire Box と 2 つ挿し（自分のプリセット「キック迫力」など＋チャンネルストリップ設定）。遅れ 9.0 ms。GAIN MATCH は下げるだけ（limitBoost 0）。Plugin Link は LINK 欄だけ（Kind 19 は未登録）
-
-- Deca Satu（DecaSatu）1.1.0 … トラック用サチュレーター（本人の Mac の市販サチュレーターを測って合わせ込み）。STYLE A/E/N/T/P・DRIVE・PUNISH・LOW CUT＋THUMP・TONE・HIGH CUT＋STEEP・MIX・OUTPUT。
-  本物の AUTO は GAIN MATCH に統合（ON の間だけ AUTO の量を中で使う）。DSP は DecaSatuDSP.h（JUCE なし、後で Forge Strip に入れられる）。Plugin Link は Gain Stage の LEVEL MATCH だけ（Kind 20 は未登録）。測定の道具は build/decalab
-
-- My Tremolo（MyTremolo）1.1.1 … トレモロの全部入り（本人の Mac の市販トレモロを測って合わせ込み）。DEPTH / GROOVE / FEEL / ACCENT / RATE＋SYNC＋TAP / WIDTH / LOW KEEP、
-  RHYTHM（4 Bars〜1/32、付点・3 連、Pattern = 升目で描く）、SHAPE 15 種＋Custom（点で描く、SMOOTH 5 種）、ENVELOPE（THRESHOLD・ATTACK・RELEASE・RATE MOD ±6 oct・DEPTH MOD・Env/Gate）、
-  STYLE 8 種（Digital＋測った色付け 7 種）、内蔵プリセット 30 個。DSP は MyTremoloDSP.h（JUCE なし）。Plugin Link は Fader Pilot の歌で揺れを浅く（Kind 21 は未登録）。測定の道具は build/tremlab
-
-- My Filter（MyFilter）1.1.0 … 音に合わせて動くフィルターの全部入り（本人の Mac の市販フィルター 1 つ版・2 つ版を測って合わせ込み、1 つにまとめた）。
-  LP / BP / HP / Notch・2〜8 極・RES（0.965 から上は自己発振）、1 Filter / 2 Filters（Serial / Parallel・LINK）、MOD × FREQ MOD（オクターブ）、
-  動かし方 LFO / RHYTHM / ENVELOPE / RANDOM / STEP / ADSR、TWEAK（RES MOD・LEVEL MOD・L/R OFFSET / MODE はモノ → ステレオだけ）、色付け 7 種類＋DIGITAL、内蔵プリセット 16 個。
-  揺れの時計・形・パターン・色付けは My Tremolo の Source を include（My Tremolo の Source を変えたら My Filter もビルド）。Plugin Link は Fader Pilot の歌で MOD を小さく（Kind 22 は未登録）。測定の道具は build/fflab
-
-- My Crystal（MyCrystal）1.0.0 … 音を短く切って音程を変え・逆再生しながら重ねるエコー（本人の Mac の市販グラニュラー・エコーを測って合わせ込み）。
-  PITCH ±3 oct（半音で止まる、shift でセント）/ SPLICE / DELAY（SYNC で音符）/ RECYCLE / REVERSE / ANALOG、GATE⇄DUCK、TWEAK（PITCH・SPLICE・DELAY OFFSET、SMOOTHING、LOW / HIGH CUT は輪の中、ATTACK / RELEASE、DUCK MODE、Mixed / Dual / Ping-Pong）、内蔵プリセット 15 個。
-  センドで使う飛び道具。遅れなし。色付け・4 倍は My Tremolo の Source を include（変えたら My Crystal もビルド）。Plugin Link は Fader Pilot の歌でウェットを下げる（Kind 23 は未登録）。測定の道具は build/crylab
-
-- Noise Out（NoiseOut）1.1.0 … 録った音の雑音・ハム・部屋鳴り・口のピチャ音・息・吹かれを取る（本人の Mac の iZotope RX 12 試用版を約 1,500 通り測って合わせ込み）。並び固定 HUM → MOUTH → NOISE・ROOM・息・吹かれ。
-  HUM = RX 12 De-hum の Static と同じ形（RBJ ピーキング Q 1000 を倍音に並べる＋1.5 Hz の直流カット。波形の差 −80 dB）、AUTO は 50 / 60 Hz ±0.3 Hz を自分で探す（楽器の音程を拾わない）/
-  NOISE = Voice De-noise に合わせた STFT のノイズ除去（MUSIC（初期）/ DIALOGUE、1.0 の曲は DIALOGUE で開く）、ADAPTIVE / LEARNED（LEARN は 3 秒で自動終了）/ ROOM = De-reverb に寄せた後期残響の予想（Habets 型）/
-  VOICE FIX = Mouth De-click・Breath Control・De-plosive に合成の素材で寄せた（初期 OFF）。細かいつまみ（GENTLE・帯域 4 本・WIDTH など）は各段の DETAIL（2026-11-12 本人「全部できる限り本物に近づけて」）。
-  遅れ 6144（48 kHz、息・吹かれの先読み）。DELTA。Plugin Link は Fader Pilot が歌っている間 ADAPTIVE の推定を止める（Kind 24 は未登録）。測定の道具は build/noiselab
-
-- Twin Take（TwinTake）1.2.0 … 1 本録りの歌・ギターを「2 回録って重ねた」ように聞かせるダブラー（2026-11-11。提案の Double Take は実在製品名なので改名）。
-  音の頭ごとに各ダブルの遅れ・音程（±2〜9 セント）・音色・音量を選び直す。VOCAL（遅れ 0、ダブル 1/2/4 本、子音・息はダブルしない）/ GUITAR（原音を左・ダブルを右、40 ms の遅れを申告）。
-  1.1.0: 語尾（原音が先に終わったらダブルも下げる）・長い音の中の小さな揺れ（VOCAL だけ）・DOUBLE ONLY（原音を消してダブルだけ、AUX のセンド用。プリセット・UNDO の対象外）。
-  1.2.0: GUITAR の前後（ダブルが原音より前か後ろか）を、休みのあとの音でだけ選び直す（フレーズごと。続けて弾いている間は変えない）。
-  DSP は TwinTakeDSP.h（JUCE なし）、試作・テストは tools/render.cpp。Plugin Link は LINK 欄だけ（Kind 25 は未登録）
-
-- Retro Retro（RetroRetro）1.0.0 … 音を古っぽくする全部入り（本人の Mac の市販 Lo-Fi プラグインを測って合わせ込み。2026-11-12 本人「rc version2」→ 実在製品名に近いので「Retro Retro」に）。
-  NOISE（計算で作る 10 種類）/ WOBBLE / DISTORT 9 種類 / DIGITAL / SPACE 10 種類（FDN）/ LOSS（MAGNETIC・CODEC）/ ECHO ＋ MASTER（VARISPEED・EQ・COMPRESS・WIDTH）、MAGNITUDE で全部の量に掛け算。
-  表（MAIN）はモジュールごとに大きいつまみ 1 本＋種類、全部のつまみは DETAIL。相手の録音データ（ノイズ素材・IR・プリセット）は使っていない。
-  4 倍は My Tremolo の Source を include（変えたら Retro Retro もビルド）。遅れ 283（48 kHz）。Plugin Link は Fader Pilot の歌でノイズを下げる（Kind 26 は未登録）。測定の道具は build/rclab
-
-- Hybrid Kit（HybridKit）0.2.0 … 生ドラム＋EDM のドラム音源（AU 音源 aumu Hbkt。2026-11-12 本人「EZdrummer・Superior Drummer のようなものを。生と EDM を混ぜたい、でも生の輪郭は欲しい」。
-  ミックスエンジニア係「EZdrummer 風の画面だけなら DKD＋Drummer・MODO DRUM で足りる。生＋EDM を部品ごとに重ねて自動でそろえる形なら価値あり」→ 本人がその形・Logic の録音を使う・先に WAV で聴き比べを選んで「OK」）。
-  生ドラムはこの Mac の Logic の Drum Kit Designer の Producer Kit 8 個（Brushes・Rods は録音の並びが違うのでまだ）の録音を直接読む（mmap・叩いた瞬間だけメモリ、先読み。音のファイルはリポジトリに入れない）。
-  中は 44.1 kHz、ホストのレートへは sinc の変換（48 kHz で遅れ 35 を申告）。Drummer と同じノートの割り当て（確かめるため開いてから 10 分だけ届いた MIDI を記録。確かめたら外す）。
-  部品 5 組の VOLUME / TUNE / LENGTH、ミキサー CLOSE / OH / ROOM / BLEED、キックの 808 サブ（低音を LR4 で入れ替え、遅れ・極性・大きさは自動）・スネアの EDM の層（Clap など、ゴーストとサイドスティックには付けない）、内蔵プリセット 7 個。
-  0.2.0 でマルチアウト（7 出口 1 Main / 2 Kick / 3 Snare / 4 Room / 5 Toms / 6 Hi-Hat / 7 Cymbals、並びは固定。部品の出口にはその部品の全マイク＋EDM の層、
-  ROOM は全部の部品のルームをまとめて、スイッチは曲の配線なのでプリセットで変えない。本人「マルチアウト作って」）。Plugin Link は LINK 欄だけ（Kind 27 は未登録）。試作・テストは tools/render.cpp・tools/test_inspect.cpp（DSP 検査係）
-
-- New Phrase（フォルダは ScrapQuilt のまま）1.6.0 … 素材（Splice などからドラッグ&ドロップ、数は無制限・頭 20 秒。1.5.0 で素材入れの欄をなくし、層の左で 試聴・S・M・×・行に落として入れ替え）の音を ROLL でランダムに 1〜32 層へ割り当て（1.6.0、見えるのは 8 段・それより下は縦スクロール）、
-  Logic のテンポに合わせて切って並べる AU 音源（aumu Sqlt。2026-12-03 本人「意図しない音を作りたい」、参考 phrz・Masscut → ミックスエンジニア係「形を変えれば価値あり」→ 絞った形で）。
-  DENSITY / CHOP / PITCH / CHAOS（逆再生・繰り返し）、LAYERS、BARS 1/2/4/8 小節（8 は前半を後半で崩して繰り返す）、GRID、層ごとの HOLD・↻・M・音量、履歴、KEEP 4、DRAG WAV、MIDI C1 = ROLL。
-  1.5.0: Figma で本人「素材入れは層の左と同じ」→ 欄をなくし、つまみは下に 1 列、LINK の横に SOUNDS・+ ADD・CLEAR。
-  1.4.0: 画面を Figma で相談して（ファイル「New Phrase UI」）層の左の欄を細く・横スクロール＋ズーム・つまみ欄を左端から・テイクの帯。
-  1.3.0: MODE LOOP / ENDLESS（周の頭で HOLD 以外を 1 層ずつか全部、1/2/4 周ごとに引き直し続ける。鳴った周はテイクに全部残り、DRAG WAV でテイク全部を 1 本の WAV に）、
-  片のドラッグ編集（鳴る位置 / Option で素材の鳴らし始め、動かした層は自動で HOLD）。曲では DRAG WAV → オーディオトラックに貼る使い方（録音しない）。
-  キー検出・ゲート・ディレイ・マルチアウトは入れていない（ゲートは My Tremolo に RANDOM PATTERN を足す案、未着手）。Plugin Link は LINK 欄だけ（Kind 28 は未登録）。テストは tools/render.cpp。
-  1.2.0 で名前を Scrap Quilt → New Phrase に（2026-12-03 本人。コード Sqlt・フォルダ・プリセットのフォルダ名 ScrapQuilt・zip 名はそのまま）
-
-- God Rack（GodRack）0.1.1 … Ableton のデバイス欄のように、トラックに 1 つ挿して中に市販・自作の AU を 16 個まで並べる入れ物（2026-12-13 本人。Figma「Rack（仮）UI 相談」で決定）。
-  触っていないものは細い帯（ON・名前・メーター）、開いたものは本物の画面、何個でも開いて横スクロール。BYPASS でも遅れは同じ。Logic 純正は入らない。
-  AUTO 1〜128（AUTO ON の間、エフェクトの画面で動かしたものが「エフェクト名: つまみ名」の欄になり、Logic の Latch で書ける）＋ MACRO 1〜8（LEARN、範囲つき）。RACK（.godrack）で中身ごと保存。
-  iPad（Sidecar）で選択トラックのラックを出すのは Logic のプラグインウィンドウの「リンク」＋いつもスロット 1。Plugin Link は LINK 欄だけ（Kind 29 は未登録）。テストは build/grtest
+- Wool Fuzz（WoolFuzz）1.1.0 … ビッグマフ系ファズ
+- Porch Drive（PorchDrive）1.1.0 … BD-2系ブルースドライブ
+- Lumen Rooms（LumenRooms）1.5.1 … 映画・ポップス向けの広くなめらかな部屋のリバーブ（初期反射＋リバーブ、ECHO、EQ、テンポ同期、FREEZE、自前のプリセット画面）
+- Elder Verb（ElderVerb）1.1.1 … 70〜80 年代のデジタルリバーブ機材ふう
+- Meld Verb（MeldVerb）1.2.1 … EARLY / PLATE / HALL を三角形の BLEND パッドで混ぜる
+- Balance Scope（BalanceScope）1.3.1 … 帯域バランス解析
+- Horizon Spread（HorizonSpread）1.4.2 … ステレオ感の全部入り（Side だけ加工）
+- Hush Field（HushField）1.2.3 … 動的レゾナンス抑制
+- Fader Pilot（FaderPilot）1.2.0 … ボーカルのフェーダーを自動で上げ下げ（遅延ゼロ）
+- Gain Stage（GainStage）1.1.0 … トラックの入口の音量をワンクリックでそろえる（遅延ゼロ）
+- Sample Sculptor（SampleSculptor）1.2.0 … サンプル編集（AU 音源 aumu Smsc）
+- Echo Drift（EchoDrift）1.3.3 … テープ・BBD・ラジオ・コーラス系 31 スタイルのディレイ
+- Fire Box（FireBox）1.2.2 … 太く・大きくする全部入り
+- Mod Host（ModHost）1.2.0 … 好きな AU を中に読み込み、MOD 1〜4（LFO / ENV / SIDECHAIN / RANDOM / STEPS / LINK）でつまみを動かす
+- AIO Guitar（AIOGuitar）0.9.0 … 本人のエレキをライン録りした音で鳴らす全部入りギター音源（AU 音源 aumu Aiog ＋単体アプリ、CMakeLists の ALSO_APP で AIOGuitar-App.zip も）
+- Forge Strip（ForgeStrip）1.3.2 … 11 モジュールのチャンネルストリップ（並び替え可、最後にリミッター）
+- Vox Chop（VoxChop）1.0.0 … 自分の声を別の声に変えて、切って鍵盤で弾く AU 音源（aumu Vxch）
+- Drum Transient（DrumTransient）1.1.0 … ドラム専用のトランジェント・リミッター
+- Deca Satu（DecaSatu）1.1.0 … トラック用サチュレーター
+- My Tremolo（MyTremolo）1.1.1 … トレモロの全部入り
+- My Filter（MyFilter）1.1.0 … 音に合わせて動くフィルターの全部入り
+- My Crystal（MyCrystal）1.0.0 … 音を短く切って音程を変え・逆再生しながら重ねるエコー
+- Noise Out（NoiseOut）1.1.0 … 録った音の雑音・ハム・部屋鳴り・口のピチャ音・息・吹かれを取る
+- Twin Take（TwinTake）1.2.0 … 1 本録りの歌・ギターを「2 回録って重ねた」ように聞かせるダブラー（2026-11-11。提案の Double Take は実在製品名なので改名）
+- Retro Retro（RetroRetro）1.0.0 … 音を古っぽくする全部入り
+- Hybrid Kit（HybridKit）0.2.0 … 生ドラム＋EDM のドラム音源（AU 音源 aumu Hbkt）
+- New Phrase（フォルダは ScrapQuilt のまま）1.6.0 … 素材の音を ROLL でランダムに 1〜32 層へ割り当て、テンポに合わせて切って並べる AU 音源（aumu Sqlt）
+- God Rack（GodRack）0.1.1 … Ableton のデバイス欄のように、トラックに 1 つ挿して中に市販・自作の AU を 16 個まで並べる入れ物（2026-12-13 本人。Figma「Rack（仮）UI 相談」で決定）
 
 ### 単体 Mac アプリ（.app）
-- Reference Monitor（ReferenceMonitor）1.6.0 … 他人の曲との聴き比べ（macOS 14.2〜、プロセスタップで Logic とミュージックの音を受ける）。TONE / WIDTH / PUNCH / LOW 表示、SNAP、AVG、LISTEN AS。分散通知で Num Deck から操作
-- Mix Time Machine（MixTimeMachine）1.0.0 … バウンス履歴と聴き比べ。~/Music/Logic（と Bounces フォルダ）を見張って新しいバウンスを自動で取り込み、
-  FLAC でコピー保存（~/Music/Mix Time Machine）。A/B を音量合わせ・頭のずれ自動合わせで切替、5回のブラインドテスト、何が変わったか（音量・PLR・広がり・音色差）
-- Num Deck（NumDeck）1.28.0 … テンキーに Logic などの操作を割り当てる（3×3 タイル画面、Logic Pro / 業務モード、マクロ、2 画面）。
-  仕事のリンク（URL）は公開リポジトリに書かず、本人の設定ファイル（~/Library/Application Support/Num Deck）にだけ入れる。今の本人の設定は Home = ON/OFF、Clear = モード切替
-- Idea Catcher（IdeaCatcher）1.5.0 … 思いつきの鼻歌を録って、キー・テンポ入りの MIDI にするメニューバー常駐アプリ。録音キー ⌃⌥I、さかのぼり録音、ノイズ除去、重ね録り。
-  録ってから解析（遅れなし）→ 余分な音の掃除 → クオンタイズ（細かさ・強さ）→ 手直しの画面 → ピアノロールをつかんで Logic へドラッグ。Logic は開かない・操作しない。
-  口ドラムはなし（2026-11-06 本人「いらない」）。VoiceEngine.h / KeyFinder.h はもう Idea Catcher のもの
-- Sound Sketch（SoundSketch）1.0.0 … 口マネで手元のサンプルを探す。SketchEngine.h（JUCE なし）で 1 音 48 個の特徴（音量の形・重心の動き・平らさ・帯域・長さ・立ち上がり・重心の傾き）、
-  声の重心は voiceToLibrary（log2 Hz を 1.46 倍 − 5.37）で広げてから比べる。Library.h が裏でフォルダを読み ~/Library/Application Support/Sound Sketch/index.bin に保存。
-  最初は ~/Splice/sounds（ダウンロード済みだけ。Splice の全カタログは API がないので探さない）。クリックで試聴・ドラッグで Logic・ダブルクリックで「これに似た音」。tools/test_engine.cpp
-- Aside（Aside）1.1.0 … ひとりごと秘書。言ったことから「やること」を拾ってリマインダー／カレンダーへ。標準は押したときだけ聞く（Num Deck の「一言メモ」か ⌃⌥M）
-- 書記（Shoki）1.0.0 … オンライン会議の書記（2026-11-18）。自分 = マイク、相手 = Mac から出る音（プロセスタップ、消音しない）を Mac の中だけで文字に（SpeechAnalyzer、日本語）。
-  1 行ずつ ~/議事録/<日時> 会議/ に書き足し、音声も残す（終わったら m4a に圧縮、ボタンでゴミ箱へ）。会議のあとに声のグループごとに聞いて名前を選ぶと「（名前）〜」の議事録。清書は本人が Claude に頼む（アプリに AI は入れない）。
-  Swift だけ・Xcode なしで `bash MyPlugins/Shoki/build.sh install`（CI ではビルドしない。SwiftUI の @State は使えない）。声紋は保存しない
+- Reference Monitor（ReferenceMonitor）1.6.0 … 他人の曲との聴き比べ（macOS 14.2〜、プロセスタップで Logic とミュージックの音を受ける）
+- Mix Time Machine（MixTimeMachine）1.0.0 … バウンス履歴と聴き比べ
+- Num Deck（NumDeck）1.28.0 … テンキーに Logic などの操作を割り当てる（3×3 タイル画面、Logic Pro / 業務モード、マクロ、2 画面）
+- Idea Catcher（IdeaCatcher）1.5.0 … 思いつきの鼻歌を録って、キー・テンポ入りの MIDI にするメニューバー常駐アプリ
+- Sound Sketch（SoundSketch）1.0.0 … 口マネで手元のサンプルを探す
+- Aside（Aside）1.1.0 … ひとりごと秘書
+- 書記（Shoki）1.0.0 … オンライン会議の書記（2026-11-18）
 
 ### Plugin Link（MyPlugins/Shared/PluginLink.h・PluginLinkJuce.h）
 自作プラグイン同士の連携（共有メモリの掲示板、LINK 1〜4、FROM で相手選び）。詳しい並び・今つながっているもの・空き番号は `MyPlugins/Shared/NOTES.md`。
@@ -228,22 +162,16 @@
 ## Claude からの提案（余った利用枠の活用）
 - Claude が自分で「次に作るもの・直すもの」を3つ提案し、本人が「GO」を出したら作る仕組み。指示書は `ideas/PROPOSAL_PROMPT.md`
 - 2つの入口:
-  - クラウドの定期実行（スケジュールタスク「プラグイン提案」、1日2回）… 提案を `ideas/proposals/` に保存して push、スマホに通知
+  - クラウドの定期実行（スケジュールタスク「プラグイン提案」。2026-11-09 から停止中）… 提案を `ideas/proposals/` に保存して push、スマホに通知
   - Mac の残量チェック（`tools/usage-watch/`）… 使用率 50% 以下でリセットまで1時間以内なら、提案を `~/Documents/Claudeの提案/` に保存して Mac に通知
 - 「GO 2」「GO 1 3」と言われたら: その会話の提案（なければ `ideas/proposals/` か `~/Documents/Claudeの提案/` の一番新しいもの）の
   その番号を、このファイルの決まりどおりに作ってビルドまで確認する。終わったら提案ファイルのその項目に「→ GO 済み（日付）」と書き足す
 - 提案の段階ではコードを変えない
 
-## 夜の健康診断（2026-11-11 本人の GO）
-- `tools/health-check/`（hc.cpp = 自前のオフラインのホスト、nightly.sh、NIGHTLY_PROMPT.md、KNOWN.md、README.md）。入っている Mypl の AU を全部、検査ごとに別プロセスで読み込む
-  （NaN・ピーク・既定の音量差・DC・CPU・遅れの申告・鳴り止むか・リセット・プチノイズ・ランダム設定・保存・ブロックの大きさ・サンプルレート・モノ・GAIN MATCH・auval・入っている版）
-- 測るのは Mac の自動実行（launchd、毎晩 3 時に `nightly.sh --nightly`。Claude の利用枠を使わない）。登録は本人が `bash tools/health-check/install-nightly.sh`（Claude からの登録は安全確認で止められる）。
-  Logic が開いていても止まっていれば測る（再生・録音中＝Logic の CPU 20% 以上の間だけ待つ、最大 4 時間）。様子は build/health/nightly-status.txt
-- Claude アプリの定期実行「【毎晩】自作プラグイン健康診断」（taskId plugin-health-check、毎朝 7:30）が結果を読み、引っかかった所のコードを読んで報告する（build/health/reports/）。3 時に測れていなければ自分で測る。コードは直さない
-  （2026-11-12: 前の作りは 3 時の Claude が利用枠の上限で動けず、Logic が開いていると朝まで待っていた）
-- 結果は build/health/runs/<日時>/summary.md（最新は build/health/latest、毎晩の最新は build/health/nightly）。手で: `bash tools/health-check/nightly.sh --only <コード>`（手で動かすときは Logic を待たない）
+## 夜の健康診断
+- Mac が毎晩 3 時に測り（launchd）、毎朝 7:30 の定期実行が `build/health/reports/` に報告する。報告の段階ではコードを直さない
 - 「健康診断の 1 を直して」と言われたら、いちばん新しい報告のその番号を、いつもの決まり（DSP 検査係 → push → ビルド → インストール）で直す
-- 仕様と決めたものは KNOWN.md へ（本人が決める）。新しいプラグインを足しても検査は自動で増える（hc.cpp を変える必要はない）
+- 仕様と決めたものは KNOWN.md へ（本人が決める）。仕組みと手での動かし方は `docs/claude-details.md` の「夜の健康診断」と `tools/health-check/README.md`
 
 ## 単体アプリ（.app）を Mac に入れるとき
 - `tools/install-app.sh <名前>`（例: `tools/install-app.sh NumDeck`）で、Releases の latest から ~/Applications に入れる
